@@ -1,0 +1,77 @@
+namespace linkcheck
+
+priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+priv fn failure(root: str) -> str needs { std.sys.Fs } {
+    try {
+        let _ = check(root)?
+        "ok"
+    } catch {
+        std.sys.IoError { .. } => "io",
+        std.Malformed { .. } => "malformed",
+        InputError.Malformed { line } => "line ${line}: malformed link",
+    }
+}
+
+test "the fixture site" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/site")?
+        put("/site/links.txt", "index.html -> about.html\nindex.html -> missing.html\nabout.html -> index.html\nabout.html -> ../outside.html\n")?
+        put("/site/index.html", "")?
+        put("/site/about.html", "")?
+        let report = check("/site")?
+        assert report.render() == "index.html -> about.html: ok\nindex.html -> missing.html: broken\nabout.html -> index.html: ok\nabout.html -> ../outside.html: unsafe\n4 links: 2 ok, 1 broken, 1 unsafe\n"
+    }
+}
+
+test "a link into a subdirectory" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/subsite/pages")?
+        std.sys.Fs.make_dir_all("/subsite/images")?
+        put("/subsite/links.txt", "pages/index.html -> ../images/pic.png\n")?
+        put("/subsite/pages/index.html", "")?
+        put("/subsite/images/pic.png", "")?
+        assert check("/subsite")?.render() == "pages/index.html -> ../images/pic.png: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n"
+    }
+}
+
+test "an escaping target whose file exists is unsafe" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/site")?
+        put("/outside.html", "")?
+        put("/site/links.txt", "about.html -> ../outside.html\n")?
+        assert check("/site")?.render() == "about.html -> ../outside.html: unsafe\n1 links: 0 ok, 0 broken, 1 unsafe\n"
+    }
+}
+
+test "an empty manifest" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/empty")?
+        put("/empty/links.txt", "")?
+        assert check("/empty")?.render() == "0 links: 0 ok, 0 broken, 0 unsafe\n"
+    }
+}
+
+test "a malformed line" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/bad")?
+        put("/bad/links.txt", "index.html about.html\n")?
+        assert failure("/bad") == "line 1: malformed link"
+    }
+}
+
+test "missing manifest is a typed IoError" {
+    provide { std.sys.MemFs } {
+        let missing: bool = try {
+            let _ = check("/absent")?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            std.Malformed { .. } => false,
+            InputError.Malformed { .. } => false,
+        }
+        assert missing
+    }
+}

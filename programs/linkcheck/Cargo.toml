@@ -1,0 +1,9 @@
+[package]
+name = "linkcheck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "linkcheck"
+path = "linkcheck.rs"

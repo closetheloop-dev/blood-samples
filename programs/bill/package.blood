@@ -1,0 +1,4 @@
+Package {
+    name: "bill"
+    entry: "bill.main"
+}

@@ -1,0 +1,59 @@
+namespace undo
+
+priv fn failure(text: str) -> str {
+    try {
+        let _ = run(text)?
+        "ok"
+    } catch {
+        error => error.message(),
+    }
+}
+
+test "the sample" {
+    let got = run("+ milk\n+ bread\n+ eggs\n- 1\nu\n+ jam\n")?
+    assert got == "milk\nbread\neggs\njam\nversions 4\n"
+}
+
+test "undo with empty history" {
+    assert run("u\n")? == "versions 0\n"
+}
+
+test "consecutive undos" {
+    assert run("+ a\n+ b\n+ c\nu\nu\n")? == "a\nversions 1\n"
+}
+
+test "deleting first and last lines" {
+    assert run("+ a\n+ b\n+ c\n- 2\n- 0\n")? == "b\nversions 5\n"
+}
+
+test "restored snapshot keeps its original text after later edits" {
+    assert run("+ original\n- 0\nu\n")? == "original\nversions 1\n"
+}
+
+test "failed delete leaves document and history untouched" {
+    let ed = Editor.new()
+    ed.apply(move Change.Append { text: "a" })?
+    ed.apply(move Change.Append { text: "b" })?
+    let before = ed.render()
+    let missing = try {
+        ed.apply(move Change.Delete { at: 9 })?
+        99
+    } catch {
+        InputError.NoLine { at } => at,
+        InputError.Malformed { .. } => 0,
+    }
+    assert missing == 9
+    assert ed.render() == before
+    assert ed.undo.len() == 2
+}
+
+test "bad commands and missing lines error" {
+    assert failure("+ a\nwat\n") == "line 2: malformed command"
+    assert failure("+ a\n- 9007199254740993\n") == "line 2: malformed command"
+    assert failure("+ a\n- 100000000\n") == "no line 100000000"
+    assert failure("+ a\n- 9\n") == "no line 9"
+}
+
+test "double plus delete is malformed" {
+    assert failure("+ a\n- ++1\n") == "line 2: malformed command"
+}

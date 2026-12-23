@@ -1,0 +1,4 @@
+Package {
+    name: "linkcheck"
+    entry: "linkcheck.main"
+}

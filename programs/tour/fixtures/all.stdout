@@ -1,0 +1,113 @@
+== 1. Values and strings ==
+arithmetic = 12, trunc = -3, wide = 250
+text = hello blood (13)
+built = items: 12, ok: true
+raw = a\nb, char = 65
+f64 = 3.5, array = 6, array len = 3
+== 2. Structs and enums ==
+point = (7, 2), update = (1, 2), default y = 0
+let pattern = (4, 2)
+areas = dot:0, rect:6, square:9
+tuple = (7, tick)
+expr = 5
+== 3. Matching and Option ==
+classify = zero, even, odd
+option = 10, fallback = 0
+let-else = 5, miss = 0
+vowel a = true, z = false
+or pattern = true, false
+if expr = even, result = 7, err len = 3
+== 4. Typed failures ==
+divide 10 / 2 = 5, default on zero = 0
+ratio 5, overflow = limit 100
+parse 42 = 42, bad = malformed
+catch union = math, ? option = 6, 0, ? result = 8, 3, _ => ? = 0, 7
+== 5. Collections and loops ==
+vec = 1, 2, 3, 4, missing = 0
+map a = 1, b = 2, keys = a, b
+set len = 2, has 2 = true, has 3 = false
+range sum = 15, stateful sum = 10
+evens = 2, 4, 6
+for else = 6, 77, for mut = 11, 12, 13, for move = 6
+== 6. Ownership and views ==
+borrowed sum = 6, still len = 3, moved len = 2, bumped = 2
+cloned = 1, 2, 3, 4, original = 1, 2, 3
+tail = buffer, owned = buffer, parts = 3 (b)
+view field = view, swap = 2, 1, to_vec = 2, 6
+slot taken = 9, old none = true, slot = 4
+== 7. Closures ==
+map = 1, 4, 9, 16
+fold = 10, find > 2 = 2, any > 4 = false, all > 0 = true
+sorted desc = 4, 3, 2, 1
+twice = 7, zero-arg = 42
+== 8. Generics and traits ==
+largest = 9, -2, identity = 5
+pair equal = true
+measure box = 18, line = 14
+== 9. Derives, JSON, and refined types ==
+version = 1.2.3, cmp = greater, default = 0.0.0, hash set = true
+shown = Version { major: 1, minor: 2, patch: 3 }
+json = {"id":7,"name":"ada"}
+decoded = 7/ada, bad json = true
+percent = 42, 42 valid = true, 101 valid = false
+== 10. Standard library ==
+path = site/pages/index.html, parent = site/pages, normalized = site/index.html
+time = 2026-12-22T09:31:30Z
+big = 18446744073709551617
+json cursor = id 7, name ada, tag a
+unicode bytes = 6, chars = 5
+== 11. Effects and layers ==
+plain = hi blood
+loud = HI blood
+banner = ** hi blood **
+bundle = hi clock @ 0
+layers = [two] [one] hi blood
+layer log = setup:one,setup:two,down:two,down:one
+layer fail = failed, checked = checked:yes blood
+== 12. Resources, defer, and linear types ==
+defer = body:ba
+cleanup ok = f:d, fail = f:ed
+early return = 7, log = ed
+linear token = 42
+linear vec = 3, option = 9
+arena sum = 28
+== 13. Bytes and encoding ==
+bytes text = hello,blood, len = 11
+frame len = 6, header = 2
+utf8 valid = true, invalid = true, validate = true, decode = malformed, lossy len = 3
+writer = 4660, 7
+pack roundtrip = true, varint(300) = 2, zigzag(-1) = 1, magic = 66
+== 14. Scoped concurrency and cancellation ==
+all = 5, 20
+scoped fork = 42
+scope cap = 6
+race_ok = 41, race = 9
+cancelled = true, cancel source = true
+task join err = 77
+task cancel = ok
+all failed = true, sibling ran = false
+timeout = true, fast = 5
+== 15. Sync primitives and parallel work ==
+atomic = 1
+compare_exchange = 1, true, 2, false, now = 2
+mutex = 15
+shared = 20
+shared mutex = 12, join sum = 23
+channel = 7, 8, accepted = true, closed = true, late rejected = true, left = 0
+wait flag = true
+par_map = 1, 4, 9, 16
+== 16. Contracts, budgets, and overflow ==
+midpoint = 15
+overflow wrap = 4
+budget = 43
+== 17. Layout, SIMD, and performance ==
+size/align = 8/8, aligned = 16
+simd sum = 48
+soa x = 4, y = 30
+repr C quad size = 8
+inline square = 49, cold = 5
+== 18. Testing and verification ==
+plain = 8
+provided fs = hello
+property example = true (100 trials in test)
+deterministic tasks = 5, 20

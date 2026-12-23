@@ -1,0 +1,165 @@
+namespace hedge
+
+@derive(Copy, Eq)
+pub enum Arm {
+    Hang,
+    Ok { value: u64 },
+    Fail { value: u64 },
+}
+
+@derive(Copy, Eq)
+pub enum Outcome {
+    Ok { value: u64 },
+    Fail { value: u64 },
+}
+
+@derive(Copy, Eq)
+pub struct HedgeResult {
+    pub outcome: Outcome,
+    pub cancelled: u64,
+}
+
+@derive(Copy, Eq)
+priv struct ArmError {
+    priv value: u64,
+}
+
+@derive(Copy, Eq)
+pub enum InputError {
+    Malformed { line: u64 },
+    TwoOk { line: u64 },
+    HangWithoutOk { line: u64 },
+}
+
+pub fn InputError.message(e: InputError) -> str {
+    match e {
+        .Malformed { line } => "line ${line}: malformed line",
+        .TwoOk { line } => "line ${line}: two ok arms",
+        .HangWithoutOk { line } => "line ${line}: hang without ok",
+    }
+}
+
+priv fn Arm.is_ok(a: Arm) -> bool {
+    match a {
+        .Ok { .. } => true,
+        _ => false,
+    }
+}
+
+priv fn Arm.is_hang(a: Arm) -> bool {
+    match a {
+        .Hang => true,
+        _ => false,
+    }
+}
+
+priv fn parse_arm(text: str, line_no: u64) -> Arm fails { InputError } {
+    let parts = text.split_whitespace()
+    if parts.len() == 1 && parts[0] == "hang" { return .Hang }
+    if parts.len() == 2 && (parts[0] == "ok" || parts[0] == "fail") {
+        let value: u64 = try {
+            std.num.parse_u64(parts[1])?
+        } catch {
+            std.Malformed { .. } => fail .Malformed { line: line_no },
+            std.Overflow {} => fail .Malformed { line: line_no },
+        }
+        // JS numbers are exact only to 2^53-1; refuse larger values identically on both sides.
+        if value > 9_007_199_254_740_991u64 { fail .Malformed { line: line_no } }
+        if parts[0] == "ok" { return .Ok { value } }
+        return .Fail { value }
+    }
+    fail .Malformed { line: line_no }
+}
+
+priv fn parse_line(line: str, line_no: u64) -> (Arm, Arm) fails { InputError } {
+    let parts = line.split("|")
+    if parts.len() != 2 { fail .Malformed { line: line_no } }
+    let left = parse_arm(parts[0].trim(), line_no)?
+    let right = parse_arm(parts[1].trim(), line_no)?
+    if left.is_ok() && right.is_ok() { fail .TwoOk { line: line_no } }
+    if (left.is_hang() || right.is_hang()) && !left.is_ok() && !right.is_ok() {
+        fail .HangWithoutOk { line: line_no }
+    }
+    (left, right)
+}
+
+priv fn run_arm(arm: Arm, token: std.tasks.CancelToken, cancelled: std.sync.Atomic<u64>) -> u64 needs { std.tasks.Tasks } fails { ArmError } {
+    match arm {
+        .Ok { value } => value,
+        .Fail { value } => fail ArmError { value },
+        .Hang => {
+            token.wait()
+            let _ = cancelled.fetch_add(1u64, std.sync.Ordering.AcqRel)
+            0
+        },
+    }
+}
+
+pub fn hedge(left: Arm, right: Arm) -> HedgeResult needs { std.tasks.Tasks } {
+    let cancelled = std.sync.Atomic.new<u64>(0u64)
+    let outcome = try {
+        let value = race_ok {
+            scope { run_arm(left, std.tasks.scope_token(), cancelled)? },
+            scope { run_arm(right, std.tasks.scope_token(), cancelled)? },
+        }
+        Outcome.Ok { value }
+    } catch {
+        ArmError { value } => Outcome.Fail { value },
+    }
+    HedgeResult {
+        outcome,
+        cancelled: std.sync.Atomic.load(cancelled, std.sync.Ordering.Acquire),
+    }
+}
+
+pub fn run(text: str) -> str needs { std.tasks.Tasks } fails { InputError } {
+    let out: str = ""
+    let line_no = 1
+    for line in text.lines() {
+        let (left, right) = parse_line(line, line_no)?
+        let result = hedge(left, right)
+        out.push_u64(line_no)
+        out.push(" ")
+        match result.outcome {
+            .Ok { value } => {
+                out.push("ok ")
+                out.push_u64(value)
+            },
+            .Fail { value } => {
+                out.push("error ")
+                out.push_u64(value)
+            },
+        }
+        out.push(" cancelled=")
+        out.push_u64(result.cancelled)
+        out.push("\n")
+        line_no += 1
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    // Real threads for the binary; tests provide Tasks.Deterministic for repeatable scheduling.
+    provide { std.tasks.PoolTasks } {
+        let input = try {
+            let bytes = std.bytes.Bytes.new()
+            while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+            bytes.to_str()?
+        } catch {
+            std.sys.IoError { .. } => return 1,
+            std.Malformed { .. } => return 1,
+        }
+        let output = try {
+            run(input)?
+        } catch {
+            error => {
+                std.sys.Stdio.eprintln("error: ${error.message()}")
+                return 2
+            },
+        }
+        if output.len() > 0 {
+            try { std.sys.Stdio.write_out(output)? } catch { std.sys.IoError { .. } => return 1 }
+        }
+        0
+    }
+}

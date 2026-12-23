@@ -1,0 +1,1360 @@
+// Namespace: every file belongs to one package and opens a namespace; there are no imports.
+namespace tour
+
+// pub const: a public constant that the main bounds check and tests can share.
+pub const SECTION_COUNT: u64 = 18
+
+// `pub` exports to other packages; `priv` keeps a definition file-local, like an unexported TS function.
+priv fn heading(n: u64, name: str) -> str {
+    // String interpolation: `$name` inserts a variable and `${expr}` inserts any expression.
+    "== ${n}. $name ==\n"
+}
+
+// bool is a primitive with `true`/`false`; if selects one of two expressions.
+priv fn tf(b: bool) -> str {
+    if b { "true" } else { "false" }
+}
+
+// Parameter `mut out: str`: an exclusive borrow that may be mutated; callers must also write `mut`.
+priv fn push_u64s(mut out: str, xs: [u64]) {
+    let first = true
+    // `for x in xs` borrows each element from the slice, leaving the slice usable afterwards.
+    for x in xs {
+        if !first { out.push(", ") }
+        // `push_u64` appends decimal digits without allocating a temporary string.
+        out.push_u64(x)
+        first = false
+    }
+}
+
+// Slice `[str]`: a borrowed view over contiguous strings, not an owning list.
+priv fn push_strs(mut out: str, xs: [str]) {
+    let first = true
+    for x in xs {
+        if !first { out.push(", ") }
+        out.push(x)
+        first = false
+    }
+}
+
+// 1. Values and strings
+pub fn section_01_values() -> str {
+    // `let` is mutable by default; Blood has no `let mut` (TS's `const` habit would add `let`).
+    let out = heading(1, "Values and strings")
+    // Fixed-width integers: u64/i64 are distinct types, and + - * / are checked in every build.
+    let sum: u64 = 7 + 5
+    // Integer division truncates toward zero, so -7 / 2 is -3 (TS numbers are floating point).
+    let half: i64 = -7 / 2
+    // No `as` casts: `to_u64` converts a u8 to u64 and zero-extends unsigned values.
+    let wide: u64 = 250u8.to_u64()
+    out.push("arithmetic = ${sum}, trunc = ${half}, wide = ${wide}\n")
+    // Interpolation chooses `$name` for simple names and `${...}` for expressions like n + 1.
+    let name: str = "blood"
+    let n: u64 = 12
+    let text: str = "hello $name (${n + 1})"
+    out.push("text = $text\n")
+    // `str` is a growable UTF-8 string; push/push_u64 append text in place.
+    let built: str = ""
+    built.push("items: ")
+    built.push_u64(n)
+    built.push(", ok: ")
+    built.push(tf(true))
+    out.push("built = $built\n")
+    // Raw strings `r"..."` keep backslashes and dollar signs literally, with no escapes or interpolation.
+    let raw: str = r"a\nb"
+    // A character literal is an ASCII code point typed by its slot (here u8), not a one-char string.
+    let ch: u8 = 'A'
+    out.push("raw = $raw, char = $ch\n")
+    // f64 is IEEE-754 double precision; it stays a distinct Blood type even though JS has one number type.
+    let ratio: f64 = 7.0 / 2.0
+    // `[T; N]` is a fixed-length array; N is part of the type and checked at compile time.
+    let fixed: [u64; 3] = [5, 6, 7]
+    out.push("f64 = $ratio, array = ${fixed[1]}, array len = ${fixed.len()}\n")
+    out
+}
+
+// 2. Structs and enums
+// `@derive(Copy, Eq)` writes value-copying and equality impls; Copy values copy instead of moving.
+@derive(Copy, Eq)
+pub struct Point {
+    // `pub` fields are visible to other packages; a missing field can use the default `y = 0`.
+    pub x: i64,
+    pub y: i64 = 0,
+}
+
+// Method syntax: `Point.shift` names its receiver first (`mut p` may write to p).
+pub fn Point.shift(mut p: Point, dx: i64) {
+    p.x += dx
+}
+
+// Enums may hold unit, named-field, or positional variants; matching checks every variant.
+@derive(Copy, Eq)
+pub enum Shape {
+    Dot,
+    Rect { w: u64, h: u64 },
+    Square(u64),
+}
+
+pub fn Shape.area(s: Shape) -> u64 {
+    // match is an expression and must be exhaustive; `.Variant` patterns open variant fields.
+    match s {
+        .Dot => 0,
+        .Rect { w, h } => w * h,
+        .Square(n) => n * n,
+    }
+}
+
+// Recursive enums use Box<T> to put each child on the heap instead of making an infinite-size value.
+pub enum Expr {
+    Lit(u64),
+    Add(Box<Expr>, Box<Expr>),
+}
+
+// Recursive match: Box.get clones the boxed enum so eval can recurse on owned values.
+priv fn eval(e: Expr) -> u64 {
+    match e {
+        .Lit(n) => n,
+        .Add(a, b) => eval(a.get()) + eval(b.get()),
+    }
+}
+
+pub fn section_02_structs() -> str {
+    let out = heading(2, "Structs and enums")
+    let x = 4
+    // Struct literal with shorthand `x` and explicit y; default fields may be omitted.
+    let p = Point { x, y: 2 }
+    // Destructuring `let` pattern extracts fields by name; `p` is Copy so it remains usable.
+    let Point { x: point_x, y: point_y } = p
+    p.shift(3)
+    // Struct update `..p` copies every field not named explicitly (Copy fields copy here).
+    let updated = Point { x: 1, ..p }
+    let updated_x = match updated {
+        Point { x, .. } => x,
+    }
+    // Omitting a field with a default uses `y = 0`.
+    let defaulted = Point { x: 5 }
+    out.push("point = (${p.x}, ${p.y}), update = (${updated_x}, ${updated.y}), default y = ${defaulted.y}\n")
+    out.push("let pattern = ($point_x, $point_y)\n")
+    // Unit, named-field, and positional variant constructors.
+    out.push("areas = dot:${Shape.area(Shape.Dot)}, rect:${Shape.area(Shape.Rect { w: 2, h: 3 })}, square:${Shape.area(Shape.Square(3))}\n")
+    // Tuples have fixed positions accessed as .0 and .1.
+    let pair: (u64, str) = (7, "tick")
+    out.push("tuple = (${pair.0}, ${pair.1})\n")
+    let expr: Expr = .Add(Box.new(.Lit(2)), Box.new(.Lit(3)))
+    out.push("expr = ${eval(expr)}\n")
+    out
+}
+
+// 3. Matching and Option
+priv fn classify(n: u64) -> str {
+    // Guards (`if x % ...`) may only read values; arms are checked in source order.
+    match n {
+        0 => "zero",
+        x if x % 2 == 0 => "even",
+        _ => "odd",
+    }
+}
+
+// `is` tests a pattern; `.Some(v)` tests and binds the payload v in the true branch.
+priv fn doubled_some(o: Option<u64>) -> u64 {
+    if o is .Some(v) { v * 2 } else { 0 }
+}
+
+// `let pattern = value else { ... }`: the else branch must diverge (return/break/fail) when absent.
+priv fn unwrap_or_zero(o: Option<u64>) -> u64 {
+    let .Some(v) = o else { return 0 }
+    v
+}
+
+// Alternative patterns use `|`; every arm must agree on the result type.
+priv fn is_vowel(c: u8) -> bool {
+    match c {
+        'a' | 'e' | 'i' | 'o' | 'u' => true,
+        _ => false,
+    }
+}
+
+// A unit-only enum models a closed set of states, like a TS union of string literals.
+@derive(Copy, Eq)
+pub enum Signal {
+    Go,
+    Wait,
+    Stop,
+}
+
+priv fn go_or_wait(s: Signal) -> bool {
+    // `is .Go | .Wait` tests alternative patterns directly in an `if` condition.
+    if s is .Go | .Wait { true } else { false }
+}
+
+pub fn section_03_matching() -> str {
+    let out = heading(3, "Matching and Option")
+    out.push("classify = ${classify(0)}, ${classify(8)}, ${classify(7)}\n")
+    // Option<T> is a real enum with `.Some(v)` and `.None`, not a nullable primitive.
+    let some: Option<u64> = .Some(5)
+    let none: Option<u64> = .None
+    // `??` gives a default when the left side is `.None` (or a failed call), with right-associative grouping.
+    out.push("option = ${doubled_some(some)}, fallback = ${none ?? 0}\n")
+    out.push("let-else = ${unwrap_or_zero(some)}, miss = ${unwrap_or_zero(none)}\n")
+    out.push("vowel a = ${tf(is_vowel('a'))}, z = ${tf(is_vowel('z'))}\n")
+    out.push("or pattern = ${tf(go_or_wait(Signal.Go))}, ${tf(go_or_wait(Signal.Stop))}\n")
+    // `if` is an expression, so both branches can produce the value bound by `let`.
+    let parity: str = if 4u64 % 2 == 0 { "even" } else { "odd" }
+    // Result<T, E> is an ordinary enum value with `.Ok(v)` and `.Err(e)`, separate from exceptions.
+    let ok_result: Result<u64, str> = .Ok(7)
+    let err_result: Result<u64, str> = .Err("bad")
+    let ok_value = match ok_result { .Ok(v) => v, .Err(_) => 0 }
+    let err_len = match err_result { .Ok(_) => 0, .Err(msg) => msg.len() }
+    out.push("if expr = $parity, result = $ok_value, err len = $err_len\n")
+    out
+}
+
+// 4. Typed failures
+// A failure type is an enum/struct satisfying Discard; `fails { MathError }` names it in signatures.
+@derive(Copy, Eq)
+pub enum MathError {
+    DivideByZero,
+    Limit { max: u64 },
+}
+
+pub fn MathError.message(e: MathError) -> str {
+    match e {
+        .DivideByZero => "divide by zero",
+        .Limit { max } => "limit $max",
+    }
+}
+
+// `fails { MathError }` declares the only failure callers must handle; `fail` raises a typed value.
+priv fn divide(n: u64, d: u64) -> u64 fails { MathError } {
+    if d == 0 { fail .DivideByZero }
+    if n > 100 { fail .Limit { max: 100 } }
+    n / d
+}
+
+// `?` propagates a failure to the caller instead of using exceptions.
+priv fn ratio(n: u64, d: u64) -> str fails { MathError } {
+    let q = divide(n, d)?
+    "ratio ${q}"
+}
+
+// `?` on Option<T> returns `.None` early from a function whose return type is Option.
+priv fn option_inc(o: Option<u64>) -> Option<u64> {
+    let v = o?
+    .Some(v + 1)
+}
+
+// `?` on Result<T, E> returns `.Err(e)` early; `move r` takes ownership so the error can be moved out.
+priv fn result_inc(move r: Result<u64, str>) -> Result<u64, str> {
+    let v = r?
+    .Ok(v + 1)
+}
+
+// `_ => ?` re-propagates every failure not named by earlier catch arms (here std.Overflow).
+priv fn only_overflow(s: str) -> u64 fails { std.Overflow } {
+    try {
+        std.num.parse_u64(s)?
+    } catch {
+        std.Malformed { .. } => 0,
+        _ => ?,
+    }
+}
+
+pub fn section_04_failures() -> str {
+    let out = heading(4, "Typed failures")
+    // `try { ... } catch { ... }` catches typed failure variants explicitly; `?` propagates inside try.
+    let ok = try { divide(10, 2)? } catch {
+        MathError.DivideByZero => 0,
+        MathError.Limit { max: _ } => 0,
+    }
+    // `??` on a call that fails uses the fallback value without a try block.
+    let fallback = divide(10, 0) ?? 0
+    out.push("divide 10 / 2 = ${ok}, default on zero = ${fallback}\n")
+    let msg = try {
+        let _ = divide(500, 2)?
+        "ok"
+    } catch {
+        MathError.DivideByZero => "zero",
+        MathError.Limit { max } => "limit $max",
+    }
+    let ratio_text = try { ratio(10, 2)? } catch {
+        MathError.DivideByZero => "divide by zero",
+        MathError.Limit { max } => "limit $max",
+    }
+    out.push("$ratio_text, overflow = $msg\n")
+    // Standard library failures are ordinary typed errors (`std.Malformed`, `std.Overflow`).
+    let parsed = try { std.num.parse_u64("42")? } catch {
+        std.Malformed { .. } => 0,
+        std.Overflow {} => 0,
+    }
+    let bad = try {
+        let value = std.num.parse_u64("nope")?
+        "${value}"
+    } catch {
+        std.Malformed { .. } => "malformed",
+        std.Overflow {} => "overflow",
+    }
+    out.push("parse 42 = ${parsed}, bad = $bad\n")
+    // `|` joins catch patterns for variants of one error enum in a single arm.
+    let union_caught = try {
+        let _ = divide(10, 0)?
+        "ok"
+    } catch {
+        MathError.DivideByZero | MathError.Limit { max: _ } => "math",
+    }
+    let opt_inc = option_inc(.Some(5)) ?? 0
+    let opt_miss = option_inc(.None) ?? 0
+    let res_inc = match result_inc(.Ok(7)) { .Ok(v) => v, .Err(_) => 0 }
+    let res_err = match result_inc(.Err("bad")) { .Ok(_) => 0, .Err(e) => e.len() }
+    let short = only_overflow("nope") ?? 0
+    let long = only_overflow("999999999999999999999999999") ?? 7
+    out.push("catch union = $union_caught, ? option = $opt_inc, $opt_miss, ? result = $res_inc, $res_err, _ => ? = $short, $long\n")
+    out
+}
+
+// 5. Collections and loops
+// Stateful loop: `continue(next_state)` updates the loop's typed variables; `break value` is the result.
+priv fn sum_to(n: u64) -> u64 {
+    loop (i: u64 = 1, acc: u64 = 0) {
+        if i > n { break acc }
+        continue(i + 1, acc + i)
+    }
+}
+
+pub fn section_05_collections() -> str {
+    let out = heading(5, "Collections and loops")
+    // Vec<T> is a growable owning array; `.push`, `.sort`, and `.get` are checked methods.
+    let xs: Vec<u64> = [3, 1, 2]
+    xs.push(4)
+    xs.sort()
+    // `get` returns Option<T> or a typed failure, so `??` supplies a fallback instead of trapping.
+    let missing = xs.get(99) ?? 0
+    out.push("vec = ")
+    // Call-site `mut` must match a `mut` parameter so readers can see which calls may change a value.
+    push_u64s(mut out, xs)
+    out.push(", missing = ${missing}\n")
+
+    // Map<K, V> keeps insertion order until a key is removed; Map.new infers K/V from the annotation.
+    let m: Map<str, u64> = Map.new()
+    m.insert("a", 1)
+    m.insert("b", 2)
+    let a_value: u64 = 0
+    // `get_view` returns Option<view V> borrowing the map; `to_owned` copies the viewed value out.
+    if m.get_view("a") is .Some(v) { a_value = v.to_owned() }
+    let b_value: u64 = 0
+    if m.get_view("b") is .Some(v) { b_value = v.to_owned() }
+    out.push("map a = ${a_value}, b = ${b_value}, keys = ")
+    // `keys_view` borrows the key slice without cloning keys.
+    push_strs(mut out, m.keys_view())
+    out.push("\n")
+
+    // Set<T> stores unique values; insert returns whether the value was new.
+    let s: Set<u64> = Set.new()
+    let _ = s.insert(2)
+    let _ = s.insert(1)
+    let _ = s.insert(2)
+    out.push("set len = ${s.len()}, has 2 = ${tf(s.contains(2))}, has 3 = ${tf(s.contains(3))}\n")
+
+    // `for i in 1..=5` is an inclusive range loop; arithmetic in the body stays checked.
+    let total = 0
+    for i in 1..=5 { total += i }
+    out.push("range sum = ${total}, stateful sum = ${sum_to(4)}\n")
+
+    // List comprehension `[x for x in xs if cond]` builds a new Vec.
+    let xs2: Vec<u64> = [1, 2, 3, 4, 5, 6]
+    let evens: Vec<u64> = [x for x in xs2 if x % 2 == 0]
+    out.push("evens = ")
+    push_u64s(mut out, evens)
+    out.push("\n")
+    // `for x in mut xs` visits each element exclusively so the body can update it in place.
+    let edited: Vec<u64> = [1, 2, 3]
+    for x in mut edited { x += 10 }
+    // `for x in move xs` consumes the Vec and moves each element to the loop variable.
+    let consumed: Vec<u64> = [1, 2, 3]
+    let moved_sum = 0
+    for x in move consumed { moved_sum += x }
+    // `for ... else` evaluates the else branch only when the loop completes without `break value`.
+    let search: Vec<u64> = [4, 6, 8]
+    let found: u64 = for x in search {
+        if x > 5 { break x }
+    } else { 0 }
+    let missed: u64 = for x in 1..3u64 {
+        if x == 9 { break x }
+    } else { 77 }
+    out.push("for else = $found, $missed, for mut = ${edited[0]}, ${edited[1]}, ${edited[2]}, for move = $moved_sum\n")
+    out
+}
+
+// 6. Ownership and views
+// A parameter without `mut`/`move` is a read borrow: the caller keeps ownership and cannot be mutated.
+priv fn sum_vec(v: Vec<u64>) -> u64 {
+    let total = 0
+    for x in v {
+        total += x
+    }
+    total
+}
+
+// `move` on a parameter takes ownership; the caller must write `move` at the call site.
+priv fn take_len(move v: Vec<u64>) -> u64 {
+    v.len()
+}
+
+// `mut` on a parameter exclusively borrows it; the caller writes `mut` at the call site.
+priv fn bump(mut n: u64) {
+    n += 1
+}
+
+// A struct field may be a `view T`: the struct borrows a value owned elsewhere, with no lifetime syntax.
+@derive(Copy)
+pub struct BorrowedText {
+    pub text: view str,
+}
+
+pub fn section_06_ownership() -> str {
+    let out = heading(6, "Ownership and views")
+    let v: Vec<u64> = [1, 2, 3]
+    // Passing `v` to a read parameter borrows it, so `v` is still usable afterwards.
+    let borrowed = sum_vec(v)
+    let still = v.len()
+    // Call-site `move` transfers ownership of a temporary/owned value into the callee.
+    let moved_len = take_len(move [4, 5])
+    // Call-site `mut` makes the exclusive borrow visible at the call.
+    let n = 1
+    bump(mut n)
+    out.push("borrowed sum = ${borrowed}, still len = ${still}, moved len = ${moved_len}, bumped = ${n}\n")
+
+    // `.clone()` explicitly duplicates an owned value; Blood has no hidden copy-on-write.
+    let original: Vec<u64> = [1, 2, 3]
+    let copy = original.clone()
+    copy.push(4)
+    out.push("cloned = ")
+    push_u64s(mut out, copy)
+    out.push(", original = ")
+    push_u64s(mut out, original)
+    out.push("\n")
+
+    // `view str` borrows a slice of another string; `.to_owned()` copies it into an owned string.
+    let text: str = "ring buffer"
+    let tail: view str = text[5..]
+    // `Vec<view str>` stores borrowed slices; `split_views` returns views into the source string.
+    let parts: Vec<view str> = std.text.split_views("a,b,c", ",")
+    out.push("tail = $tail, owned = ${tail.to_owned()}, parts = ${parts.len()} (${parts[1].to_owned()})\n")
+
+    // A view field borrows its lender; the lender `source` must outlive the holder.
+    let source: str = "hello view"
+    let holder = BorrowedText { text: source[6..] }
+    // `std.mem.swap` exchanges two places in place without a temporary local.
+    let left: u64 = 1
+    let right: u64 = 2
+    std.mem.swap(mut left, mut right)
+    // Slicing an owned Vec gives a view; `.to_vec()` copies that slice into a new owning Vec.
+    let base: Vec<u64> = [5, 6, 7]
+    let copied: Vec<u64> = base[1..].to_vec()
+    out.push("view field = ${holder.text.to_owned()}, swap = $left, $right, to_vec = ${copied.len()}, ${copied[0]}\n")
+
+    // `std.mem.take` moves a value out leaving its default; `std.mem.replace` swaps a new value in.
+    let slot: Option<u64> = .Some(9)
+    let taken = std.mem.take(mut slot)
+    let taken_value = taken ?? 0
+    let old = std.mem.replace(mut slot, .Some(4))
+    out.push("slot taken = ${taken_value}, old none = ${tf(old.is_none())}, slot = ${slot ?? 0}\n")
+    out
+}
+
+// 7. Closures
+// Second-class callback `T -> T from { f }`: pass an inline closure; `from { f }` sets the borrow-origin ceiling for the result.
+pub fn twice<T>(x: T, f: T -> T from { f }) -> T {
+    // Calling a callback uses call syntax; returning it or storing it in a field is refused.
+    f(f(x))
+}
+
+// Zero-argument closure type `() -> u64`; the closure literal is `{ => expr }` when passed inline.
+priv fn run_zero(f: () -> u64 from { f }) -> u64 {
+    f()
+}
+
+pub fn section_07_closures() -> str {
+    let out = heading(7, "Closures")
+    let nums: Vec<u64> = [1, 2, 3, 4]
+    // Trailing closure syntax: the last argument `{ x => ... }` is passed without parentheses.
+    let squares = nums.map { x => x * x }
+    out.push("map = ")
+    push_u64s(mut out, squares)
+    out.push("\n")
+    // Closures can capture outer locals by borrow; `.fold` passes explicit initial state.
+    let total = nums.fold(0, { acc, x => acc + x })
+    let found = nums.find_index { x => x > 2 } ?? 99
+    out.push("fold = ${total}, find > 2 = ${found}, any > 4 = ${tf(nums.any { x => x > 4 })}, all > 0 = ${tf(nums.all { x => x > 0 })}\n")
+    let ranked = nums.clone()
+    // Multi-parameter closure with a typed callback accepted by `sort_by`.
+    ranked.sort_by { a, b => b.cmp(a) }
+    out.push("sorted desc = ")
+    push_u64s(mut out, ranked)
+    out.push("\n")
+    // Explicit typed callback parameter `T -> T` and a zero-argument closure literal.
+    out.push("twice = ${twice(3u64, { x => x + 2 })}, zero-arg = ${run_zero({ => 42 })}\n")
+    out
+}
+
+// 8. Generics and traits
+// Traits declare behavior; `Self` means the implementing type inside the trait.
+pub trait Measure {
+    fn measure(v: Self) -> u64
+}
+
+@derive(Copy)
+pub struct BoxSize {
+    pub side: u64,
+}
+
+// `impl Trait for Type` provides the trait's methods for one type.
+impl Measure for BoxSize {
+    fn measure(v: BoxSize) -> u64 {
+        v.side * v.side
+    }
+}
+
+@derive(Copy)
+pub struct LineSize {
+    pub len: u64,
+}
+
+impl Measure for LineSize {
+    fn measure(v: LineSize) -> u64 {
+        v.len
+    }
+}
+
+// Generic bounds: `T: Measure + Copy` requires both trait implementations at compile time.
+pub fn measure_twice<T: Measure + Copy>(v: T) -> u64 {
+    Measure.measure(v) * 2
+}
+
+// Bounds may name standard traits; `std.Ord` provides `< > <= >=` and `std.Copy` makes T copyable.
+pub fn largest<T: std.Ord + std.Copy>(a: T, b: T) -> T {
+    if a > b { a } else { b }
+}
+
+// `?Discard` relaxes the default Discard bound so a linear value may be passed through a generic function.
+pub fn identity<T: ?Discard>(move x: T) -> T {
+    x
+}
+
+// Generic structs carry type parameters; deriving Eq requires T to support Eq at instantiation.
+@derive(Copy, Eq)
+pub struct Pair<T> {
+    pub left: T,
+    pub right: T,
+}
+
+pub fn section_08_generics() -> str {
+    let out = heading(8, "Generics and traits")
+    out.push("largest = ${largest(3u64, 9)}, ${largest(-2i64, -5)}, identity = ${identity(5u64)}\n")
+    // Type inference supplies T = u64 from the field values; `Pair<T>` values compare by value through Eq.
+    let p = Pair { left: 1u64, right: 2u64 }
+    out.push("pair equal = ${tf(p == Pair { left: 1, right: 2 })}\n")
+    out.push("measure box = ${measure_twice(BoxSize { side: 3 })}, line = ${measure_twice(LineSize { len: 7 })}\n")
+    out
+}
+
+// 9. Derives, JSON, and refined types
+// `@derive(...)` generates standard impls: Copy/Eq/Ord/Hash/Show/Default for suitable fields.
+@derive(Copy, Eq, Ord, Hash, Show, Default)
+pub struct Version {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+// `std.Json` derive writes compact JSON encoding/decoding for this struct.
+@derive(Eq, std.Json)
+pub struct Record {
+    pub id: u64,
+    pub name: str,
+}
+
+// Refined type: `where self <= 100` checks the rule on construction; `Percent.check(n)` returns Option instead.
+pub type Percent = u64 where self <= 100
+
+pub fn section_09_derives() -> str {
+    let out = heading(9, "Derives, JSON, and refined types")
+    // Derived Default supplies zero values; derived Eq/Ord/Hash power ==, >, and Set membership.
+    let version = Version { major: 1, minor: 2, patch: 3 }
+    let earlier = Version { major: 1, minor: 0, patch: 0 }
+    let def = Version.default()
+    let vset: Set<Version> = Set.new()
+    let _ = vset.insert(version)
+    out.push("version = ${version.major}.${version.minor}.${version.patch}, cmp = ${if version > earlier { "greater" } else { "not greater" }}, default = ${def.major}.${def.minor}.${def.patch}, hash set = ${tf(vset.contains(version))}\n")
+    // `std.text.show` formats a derived Show value into a string; TS has no derived equivalent.
+    out.push("shown = ${std.text.show(version)}\n")
+
+    // `std.json.encode`/`decode` use the derived std.Json impl; bad JSON fails `std.json.Bad`.
+    let rec = Record { id: 7, name: "ada" }
+    let encoded = std.json.encode(rec)
+    let decoded: Record = try { std.json.decode(encoded)? } catch {
+        std.json.Bad { .. } => Record { id: 0, name: "bad" },
+    }
+    let bad_json = try {
+        let _: Record = std.json.decode("{\"id\":")?
+        false
+    } catch {
+        std.json.Bad { .. } => true,
+    }
+    out.push("json = $encoded\n")
+    out.push("decoded = ${decoded.id}/${decoded.name}, bad json = ${tf(bad_json)}\n")
+
+    // Refined constructor `Percent(42)` checks the rule; `Percent.check(101)` reports None.
+    let p: Percent = Percent(42)
+    let pv: u64 = p
+    out.push("percent = ${pv}, 42 valid = ${tf(Percent.check(42) is .Some(_))}, 101 valid = ${tf(Percent.check(101) is .Some(_))}\n")
+    out
+}
+
+// 10. Standard library
+pub fn section_10_stdlib() -> str {
+    let out = heading(10, "Standard library")
+    // std.path helpers work lexically on strings; errors are typed (`std.Malformed`/`std.NotFound`).
+    out.push("path = ${std.path.join("site", "pages/index.html")}, parent = ${std.path.parent("site/pages/index.html") ?? ""}, normalized = ${std.path.normalize("site/./pages/../index.html")}\n")
+    // std.time parses RFC 3339 timestamps and adds exact durations; catch uses std.Overflow on overflow.
+    let when = try {
+        let t = std.time.parse_rfc3339("2026-12-22T09:30:00Z")?
+        let later = std.time.add(t, std.time.seconds(90))?
+        std.time.format_rfc3339(later)
+    } catch {
+        std.Malformed { .. } => "bad time",
+        std.Overflow {} => "overflow",
+    }
+    // std.bigint.BigInt provides arbitrary-precision integers built from words, unlike fixed-width u64.
+    let big = try {
+        let base = std.bigint.BigInt.parse("18446744073709551616")?
+        let sum = std.bigint.BigInt.add(base, std.bigint.BigInt.from_u64(1))
+        std.bigint.BigInt.to_str(sum)
+    } catch {
+        std.Malformed { .. } => "bad bigint",
+    }
+    out.push("time = $when\n")
+    out.push("big = $big\n")
+    // std.json.Cursor walks JSON bytes on demand; Cursor.field/as_* return checked Option values.
+    let cursor = std.json.Cursor.new("{\"id\":7,\"name\":\"ada\",\"tags\":[\"a\",\"b\"]}")
+    // `?` on Option-returning methods propagates `.None` to the catch; Cursor.as_u64 returns Option.
+    let id = try { cursor.field("id")?.as_u64()? } catch { std.json.Bad { .. } => 0 }
+    let name = try { cursor.field("name")?.as_str()? } catch { std.json.Bad { .. } => "missing" }
+    let tag = try { cursor.field("tags")?.index(0)?.as_str()? } catch { std.json.Bad { .. } => "missing" }
+    out.push("json cursor = id ${id}, name $name, tag $tag\n")
+    // `str` is UTF-8 bytes; `.chars()` iterates Unicode code points, not bytes.
+    let text: str = "héllo"
+    let chars: u64 = 0
+    for _ in text.chars() {
+        chars += 1
+    }
+    out.push("unicode bytes = ${text.len()}, chars = ${chars}\n")
+    out
+}
+
+// 11. Effects: needs, provide, and layers
+// Effects: `service` declares operations, `needs { S }` requires one, and `provide { L }` supplies a layer at a root or test.
+pub service Greeter default Greeter.Plain {
+    fn greet(name: str) -> str;
+}
+
+// A layer implements a service; `default` on the service lets a plain `main` wire this stateless layer.
+pub layer Greeter.Plain: Greeter {
+    fn greet(name: str) -> str {
+        "hi $name"
+    }
+}
+
+pub layer Greeter.Loud: Greeter {
+    fn greet(name: str) -> str {
+        "HI $name"
+    }
+}
+
+// Forwarding layer: `needs { Greeter }` depends on the layer below and trailing `..` delegates omitted ops to it.
+pub layer Greeter.Banner: Greeter needs { Greeter } {
+    fn greet(name: str) -> str {
+        "** ${Greeter.greet(name)} **"
+    }
+    ..
+}
+
+// `bundle` groups layers under one name; providing Quiet provides both Clock.Fixed and Greeter.Plain.
+pub bundle Quiet = { Greeter.Plain, std.sys.Clock.Fixed }
+
+// A helper that calls a service must declare `needs { Greeter }`; its caller supplies the layer.
+pub fn greet_name(name: str) -> str needs { Greeter } {
+    Greeter.greet(name)
+}
+
+pub fn clock_now() -> u64 needs { std.sys.Clock } {
+    std.sys.Clock.now()
+}
+
+// `Shared<Mutex<Vec<str>>>` is a linear atomic-refcounted, mutex-protected log; layer `let` runs setup and `defer` tears down LIFO.
+priv fn layer_setup(log: std.sync.Shared<std.sync.Mutex<Vec<str>>>, tag: str) -> str {
+    std.sync.Shared.with_mutex<Vec<str>, ()>(log, |mut xs: Vec<str>| -> () { xs.push("setup:$tag"); });
+    "[$tag]"
+}
+
+priv fn layer_teardown(log: std.sync.Shared<std.sync.Mutex<Vec<str>>>, tag: str) {
+    std.sync.Shared.with_mutex<Vec<str>, ()>(log, |mut xs: Vec<str>| -> () { xs.push("down:$tag"); });
+}
+
+// Stateful wrapping layer with constructor args `tag`/`log`: `let` state is set up in order and `defer` tears down LIFO.
+pub layer Greeter.Tagged(tag: str, log: std.sync.Shared<std.sync.Mutex<Vec<str>>>): Greeter needs { Greeter } {
+    let prefix: str = layer_setup(log, tag)
+    defer layer_teardown(log, tag)
+    fn greet(name: str) -> str {
+        "$prefix ${Greeter.greet(name)}"
+    }
+    ..
+}
+
+// Layer header `fails { E }` lets initialization `let` steps fail with typed E; empty tags fail during provide.
+priv fn checked_tag(tag: str) -> str fails { std.Malformed } {
+    if tag == "" { fail std.Malformed { at: 0 } }
+    tag.clone()
+}
+
+pub layer Greeter.Checked(tag: str): Greeter fails { std.Malformed } {
+    let label: str = checked_tag(tag)?
+    fn greet(name: str) -> str {
+        "checked:$label $name"
+    }
+}
+
+pub fn section_11_effects() -> str {
+    let out = heading(11, "Effects and layers")
+    // `provide { Layer } { body }` wires the layer for the duration of the body.
+    provide { Greeter.Plain } {
+        out.push("plain = ${greet_name("blood")}\n")
+    }
+    provide { Greeter.Loud } {
+        out.push("loud = ${greet_name("blood")}\n")
+    }
+    // Stacking a forwarding layer over the base layer wraps its output.
+    provide { Greeter.Plain, Greeter.Banner } {
+        out.push("banner = ${greet_name("blood")}\n")
+    }
+    // `provide { Quiet }` expands the bundle to both layers.
+    provide { Quiet } {
+        out.push("bundle = ${greet_name("clock")} @ ${clock_now()}\n")
+    }
+    // Two wrapping layers with arguments stack left to right; setup runs one->two and teardown LIFO.
+    let log: std.sync.Shared<std.sync.Mutex<Vec<str>>> = std.sync.Shared.new_mutex<Vec<str>>([])
+    let stacked = provide { Greeter.Plain, Greeter.Tagged("one", log), Greeter.Tagged("two", log) } {
+        greet_name("blood")
+    }
+    let log_text = std.sync.Shared.with_mutex<Vec<str>, str>(log, |mut xs: Vec<str>| -> str {
+        std.text.join(xs, ",")
+    })
+    std.sync.Shared.release_mutex<Vec<str>>(move log)
+    out.push("layers = $stacked\n")
+    out.push("layer log = $log_text\n")
+    // A failing layer's initialization error is caught by the same try/catch used for functions.
+    let layer_fail = try {
+        provide { Greeter.Checked("") } {
+            greet_name("blood")
+        }
+    } catch {
+        std.Malformed { .. } => "failed",
+    }
+    let layer_ok = try {
+        provide { Greeter.Checked("yes") } {
+            greet_name("blood")
+        }
+    } catch {
+        std.Malformed { .. } => "unexpected",
+    }
+    out.push("layer fail = $layer_fail, checked = $layer_ok\n")
+    out
+}
+
+// 12. Resources, defer, and linear types
+// `linear` means a value must be consumed exactly once; forgetting it is a compile error.
+pub linear struct Token {
+    pub id: u64,
+}
+
+// Consuming a linear Token by `move`; destructuring moves its fields out so nothing is left behind.
+pub fn consume_token(move t: Token) -> u64 {
+    let Token { id } = move t
+    id
+}
+
+// `defer` runs cleanup in reverse order (LIFO) on every structured exit, including early `return`.
+priv fn defer_order() -> str {
+    let log: str = ""
+    {
+        defer log.push("a")
+        defer log.push("b")
+        log.push("body:")
+    }
+    log
+}
+
+// Early return still runs registered defers; passing `mut log` lets the caller observe the cleanup.
+priv fn early_return(mut log: str) -> u64 {
+    defer log.push("d")
+    log.push("e")
+    if log.len() > 0 { return 7 }
+    log.push("unreachable")
+    0
+}
+
+// `defer` runs on success and failure; `errdefer` runs only when the block leaves with a failure.
+priv fn cleanup_run(fail_it: bool) -> str {
+    let log: str = ""
+    let _ = try {
+        {
+            defer log.push("d")
+            errdefer log.push("e")
+            log.push("f:")
+            if fail_it { fail std.Malformed { at: 0 } }
+        }
+        true
+    } catch {
+        std.Malformed { .. } => false,
+    }
+    log
+}
+
+// `provide { std.mem.Arena }` gives slices allocated inside this block a bounded lifetime.
+priv fn arena_sum() -> u64 {
+    provide { std.mem.Arena } {
+        let xs: [u64] = std.slice.new(4, 7)
+        let total = 0
+        for x in xs {
+            total += x
+        }
+        total
+    }
+}
+
+pub fn section_12_resources() -> str {
+    let out = heading(12, "Resources, defer, and linear types")
+    out.push("defer = ${defer_order()}\n")
+    out.push("cleanup ok = ${cleanup_run(false)}, fail = ${cleanup_run(true)}\n")
+    let early_log: str = ""
+    let early_value = early_return(mut early_log)
+    out.push("early return = $early_value, log = $early_log\n")
+    let token = Token { id: 42 }
+    out.push("linear token = ${consume_token(move token)}\n")
+    // Linear values may live in containers: Vec.new_linear/push_linear/drain_with consume each one.
+    let bag: Vec<Token> = Vec.new_linear<Token>()
+    bag.push_linear(Token { id: 1 })
+    bag.push_linear(Token { id: 2 })
+    let bag_sum = 0
+    Vec.drain_with<Token>(move bag, |move tk: Token| { bag_sum += consume_token(move tk) })
+    // A linear value can also live inside an Option; matching `move opt` consumes the payload.
+    let opt_token: Option<Token> = .Some(Token { id: 9 })
+    let opt_value = match move opt_token {
+        .Some(tk) => consume_token(move tk),
+        .None => 0,
+    }
+    out.push("linear vec = $bag_sum, option = $opt_value\n")
+    out.push("arena sum = ${arena_sum()}\n")
+    out
+}
+
+// 13. Bytes and encoding
+// `bind.Pack` derives binary pack/unpack methods for a struct; fields are encoded in order.
+@derive(Eq, bind.Pack)
+pub struct Tag {
+    pub id: u32,
+    pub name: str,
+}
+
+pub fn section_13_bytes() -> str {
+    let out = heading(13, "Bytes and encoding")
+    // std.bytes.Bytes is a growable byte buffer; push_str adds UTF-8 bytes and to_str validates UTF-8.
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str("hello")
+    bytes.push_byte(',')
+    bytes.push_str("blood")
+    let text = try { bytes.to_str()? } catch { std.Malformed { .. } => "malformed" }
+    out.push("bytes text = $text, len = ${bytes.len()}\n")
+
+    // Fixed binary framing: u32 big-endian header at offset 0 and payload bytes following.
+    let frame = std.bytes.Bytes.new()
+    frame.push_u32_be(0)
+    frame.push_str("hi")
+    frame.put_u32_be(0, (frame.len() - 4).to_u32())
+    out.push("frame len = ${frame.len()}, header = ${std.bytes.load_u32_be(frame.view_of(), 0)}\n")
+
+    // `b"..."` is a fixed byte array [u8; N]; `Vec<u8>` holds mutable bytes.
+    let bad: Vec<u8> = b"\xff"
+    let good: Vec<u8> = b"ok"
+    // UTF-8 checks return bools or typed failures; `is_valid_utf8` and `validate_utf8` are explicit.
+    let invalid = !std.bytes.is_valid_utf8(bad)
+    let decode_bad = try {
+        let _ = bad.to_str()?
+        "ok"
+    } catch {
+        std.Malformed { .. } => "malformed",
+    }
+    let rejected = try {
+        std.bytes.validate_utf8(bad)?
+        false
+    } catch {
+        std.Malformed { .. } => true,
+    }
+    // `from_utf8_lossy` replaces bad byte sequences with replacement characters instead of failing.
+    let lossy_len = std.text.from_utf8_lossy(bad).len()
+    out.push("utf8 valid = ${tf(std.bytes.is_valid_utf8(good))}, invalid = ${tf(invalid)}, validate = ${tf(rejected)}, decode = $decode_bad, lossy len = ${lossy_len}\n")
+
+    // Byte Writer/Reader encode and decode fixed-width integers with explicit endianness.
+    let w = std.bytes.Writer.new()
+    w.push_u16_be(0x1234u16)
+    w.push_u8(7u8)
+    let r = std.bytes.Reader.new(w.view_of())
+    out.push("writer = ${r.u16_be() ?? 0}, ${r.u8() ?? 0}\n")
+
+    // Derived Pack: pack into a byte buffer, then bind.reader/unpack/finished verify the whole input.
+    let tag = Tag { id: 7, name: "ok" }
+    let packed = std.buf.new<u8>()
+    tag.pack(mut packed)
+    let roundtrip = try {
+        let reader = bind.reader(packed.view_of())?
+        let decoded: Tag = bind.Pack.unpack(packed.view_of(), mut reader)?
+        bind.finished(packed.view_of(), reader)?
+        decoded == tag
+    } catch {
+        std.Malformed { .. } => false,
+        bind.TooLarge { .. } => false,
+    }
+    // `[u8; 4]` byte-string literal; `bind.varint_len`/`zigzag` are variable-length encoding helpers.
+    let magic: [u8; 4] = b"BLD2"
+    out.push("pack roundtrip = ${tf(roundtrip)}, varint(300) = ${bind.varint_len(300)}, zigzag(-1) = ${bind.zigzag(-1)}, magic = ${magic[0]}\n")
+    out
+}
+
+// 14. Scoped concurrency and cancellation
+priv fn fail_divide() -> u64 fails { MathError } {
+    fail .DivideByZero
+}
+
+// Structured concurrency: `all`/`race`/`race_ok` join or race arms, `fork` makes a linear Task, `scope` joins children.
+priv fn cancel_probe() -> bool needs { std.tasks.Tasks } {
+    // Atomic<u64> is a lock-free cell with explicit memory orderings, safe to share with a forked task.
+    let ran = std.sync.Atomic.new<u64>(0u64)
+    // `scope` waits for children; canceling a sleeping task wakes it and keeps the counter at zero.
+    scope {
+        let t = fork {
+            let _ = std.tasks.sleep(std.time.seconds(1))?
+            ran.store(1u64, std.sync.Ordering.Release)
+        }
+        // `Task.cancel` consumes the linear task handle and requests cancellation.
+        std.tasks.Task.cancel(move t)
+    }
+    ran.load(std.sync.Ordering.Acquire) == 0u64
+}
+
+pub fn section_14_tasks() -> str needs { std.tasks.Tasks } {
+    let out = heading(14, "Scoped concurrency and cancellation")
+    // `all { a, b }` runs arms concurrently and joins every value into a tuple.
+    let (a, b) = all { 2u64 + 3u64, 4u64 * 5u64 }
+    out.push("all = ${a}, ${b}\n")
+    // `fork { expr }` returns a linear Task; `Task.join_ok` waits and yields its value.
+    let forked = scope {
+        let t = fork { 7u64 * 6u64 }
+        std.tasks.Task.join_ok(move t)
+    }
+    out.push("scoped fork = ${forked}\n")
+    // `scope(max_concurrency = 2)` admits at most two child tasks at a time and joins all on exit.
+    let capped = scope(max_concurrency = 2) {
+        let t1 = fork { 1u64 }
+        let t2 = fork { 2u64 }
+        let t3 = fork { 3u64 }
+        std.tasks.Task.join_ok(move t1) + std.tasks.Task.join_ok(move t2) + std.tasks.Task.join_ok(move t3)
+    }
+    out.push("scope cap = $capped\n")
+    // `race_ok` keeps the first success; a failed arm does not cancel siblings (failure arm loses here).
+    let got: u64 = race_ok {
+        { fail_divide()? },
+        41u64,
+    }
+    // `race` returns the first value or typed failure and cancels/joins the losing arm.
+    let raced: u64 = race { 9u64, 9u64 }
+    out.push("race_ok = ${got}, race = ${raced}\n")
+    // `scope_token()` yields the current scope's cancellation token; `cancel()` sets its flag.
+    let cancelled = scope {
+        let tok = std.tasks.scope_token()
+        tok.cancel()
+        tok.is_cancelled()
+    }
+    // `CancelSource` is a standalone linear cancellation flag for cross-scope signaling.
+    let source = std.tasks.CancelSource.new()
+    let token = source.token()
+    source.cancel()
+    let source_cancelled = token.is_cancelled()
+    std.tasks.CancelSource.close(move source)
+    out.push("cancelled = ${tf(cancelled)}, cancel source = ${tf(source_cancelled)}\n")
+    // `Task.join` returns Result<T, E>, so a failed task is a value caught by match, not a crash.
+    let join_err = scope {
+        let t = fork { fail_divide()? }
+        match std.tasks.Task.join(move t) {
+            .Ok(v) => v,
+            .Err(_) => 77u64,
+        }
+    }
+    out.push("task join err = $join_err\n")
+    out.push("task cancel = ${if cancel_probe() { "ok" } else { "bad" }}\n")
+    // When one `all` arm fails, the others are canceled/joined before the typed failure is raised.
+    let sibling_ran = std.sync.Atomic.new<u64>(0u64)
+    let all_failed = try {
+        let _ = all {
+            { fail_divide()? },
+            {
+                let _ = std.tasks.sleep(std.time.seconds(1))?
+                sibling_ran.store(1u64, std.sync.Ordering.Release)
+                7u64
+            },
+        }
+        false
+    } catch {
+        MathError.DivideByZero => true,
+        MathError.Limit { .. } => false,
+        std.tasks.Cancelled {} => false,
+    }
+    let sibling_value = sibling_ran.load(std.sync.Ordering.Acquire)
+    out.push("all failed = ${tf(all_failed)}, sibling ran = ${tf(sibling_value != 0)}\n")
+    // `with_timeout(d) { body }` really times out: the body sleeps past the 10 ms deadline and is canceled.
+    let timed_out = try {
+        let _ = with_timeout(std.time.millis(10)) {
+            let _ = std.tasks.sleep(std.time.seconds(1))?
+            5u64
+        }
+        false
+    } catch {
+        std.tasks.Timeout {} => true,
+        std.tasks.Cancelled {} => false,
+    }
+    // A fast body completes before its deadline and returns its value normally.
+    let fast_timeout = try {
+        with_timeout(std.time.seconds(5)) { 5u64 }
+    } catch {
+        std.tasks.Timeout {} => 0u64,
+    }
+    out.push("timeout = ${tf(timed_out)}, fast = $fast_timeout\n")
+    out
+}
+
+// 15. Sync primitives and parallel work
+pub fn section_15_sync() -> str needs { std.tasks.Tasks } {
+    let out = heading(15, "Sync primitives and parallel work")
+    // Atomic<T> is a lock-free cell with explicit memory orderings and fetch_add/compare_exchange.
+    let counter = std.sync.Atomic.new<u64>(0u64)
+    let _ = counter.fetch_add(1u64, std.sync.Ordering.Relaxed)
+    out.push("atomic = ${counter.load(std.sync.Ordering.Acquire)}\n")
+    // compare_exchange returns (old_value, succeeded); a failed swap leaves the value unchanged.
+    let cas = std.sync.Atomic.new<u64>(1u64)
+    let (old1, ok1) = cas.compare_exchange(1u64, 2u64, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+    let (old2, ok2) = cas.compare_exchange(1u64, 3u64, std.sync.Ordering.AcqRel, std.sync.Ordering.Acquire)
+    out.push("compare_exchange = $old1, ${tf(ok1)}, $old2, ${tf(ok2)}, now = ${cas.load(std.sync.Ordering.Acquire)}\n")
+    // Mutex<T> locks on `.with { mut v => ... }` and unlocks on return; `into_inner` consumes it.
+    let m = std.sync.Mutex.new<u64>(10u64)
+    m.with { mut v => {
+        v += 5
+    } }
+    let m_value = std.sync.Mutex.into_inner<u64>(move m)
+    out.push("mutex = ${m_value}\n")
+    // Shared<T> is a linear atomic reference count; `.with` reads through it and `release` consumes it.
+    let shared = std.sync.Shared.new<u64>(10u64)
+    let shared_value = std.sync.Shared.with(shared, { v => v * 2 })
+    std.sync.Shared.release(move shared)
+    out.push("shared = ${shared_value}\n")
+    // `Shared.new_mutex` shares mutable state; forks `.share()` a handle, lock with `with_mutex`, and release it.
+    let shared_mu = std.sync.Shared.new_mutex<u64>(10u64)
+    let lock_sum = scope {
+        let a = fork {
+            let h = shared_mu.share()
+            let v = std.sync.Shared.with_mutex<u64, u64>(h, |mut n: u64| -> u64 {
+                n += 1
+                n
+            })
+            std.sync.Shared.release_mutex<u64>(move h)
+            v
+        }
+        let b = fork {
+            let h = shared_mu.share()
+            let v = std.sync.Shared.with_mutex<u64, u64>(h, |mut n: u64| -> u64 {
+                n += 1
+                n
+            })
+            std.sync.Shared.release_mutex<u64>(move h)
+            v
+        }
+        std.tasks.Task.join_ok(move a) + std.tasks.Task.join_ok(move b)
+    }
+    let shared_final = std.sync.Shared.with_mutex<u64, u64>(shared_mu, |mut v: u64| -> u64 { v })
+    std.sync.Shared.release_mutex<u64>(move shared_mu)
+    out.push("shared mutex = $shared_final, join sum = $lock_sum\n")
+    // Channel<T> is a linear FIFO; `sink()` gives a producer handle, `try_send`/`recv` move values, and `close` refuses later sends.
+    let ch = std.sync.Channel.new<u64>(4u64)
+    let sink = ch.sink()
+    let accepted = match sink.try_send(7u64) { .Ok(_) => true, .Err(_) => false }
+    let accepted2 = match sink.try_send(8u64) { .Ok(_) => true, .Err(_) => false }
+    std.sync.Channel.close(ch)
+    let first = try { ch.recv()? } catch { std.sync.ChannelClosed {} => 0u64 }
+    let second = try { ch.recv()? } catch { std.sync.ChannelClosed {} => 0u64 }
+    let closed_empty = try { let _ = ch.recv()?; false } catch { std.sync.ChannelClosed {} => true }
+    let late_rejected = match sink.try_send(9u64) { .Ok(_) => false, .Err(_) => true }
+    std.sync.Sink.release<u64>(move sink)
+    let leftover = std.sync.Channel.into_vec<u64>(move ch)
+    out.push("channel = $first, $second, accepted = ${tf(accepted && accepted2)}, closed = ${tf(closed_empty)}, late rejected = ${tf(late_rejected)}, left = ${leftover.len()}\n")
+    // WaitFlag is a one-way signal: notify_all wakes waiters, wait_timeout polls with a deadline.
+    let flag = std.sync.WaitFlag.new()
+    flag.notify_all()
+    let flag_set = flag.wait_timeout(0u64)
+    std.sync.WaitFlag.close(move flag)
+    out.push("wait flag = ${tf(flag_set)}\n")
+    // par_map runs a closure over a slice in parallel workers and preserves input order.
+    let inputs: Vec<u64> = [1, 2, 3, 4]
+    let squares = std.tasks.par_map(inputs, { x => x * x })
+    out.push("par_map = ")
+    push_u64s(mut out, squares)
+    out.push("\n")
+    out
+}
+
+// 16. Contracts, budgets, and overflow
+// `requires`/`ensures` add runtime contracts to a function; a violation traps with a named reason.
+priv fn midpoint(a: u64, b: u64) -> u64 requires a <= b ensures { r => r >= a && r <= b } {
+    a + (b - a) / 2
+}
+
+// `@overflow(wrap)` opts this one function into wrapping arithmetic; the language default is checked.
+@overflow(wrap)
+priv fn wrap_add(a: u8, b: u8) -> u8 {
+    a + b
+}
+
+// `@budget` charges step/heap/allocation budgets at compile time; exceeding them fails compilation.
+@budget(max_steps: 1000, max_heap_allocs: 0, max_buffer_copies: 0)
+priv fn budgeted(n: u64) -> u64 {
+    n * 2 + 1
+}
+
+pub fn section_16_contracts() -> str {
+    let out = heading(16, "Contracts, budgets, and overflow")
+    out.push("midpoint = ${midpoint(10, 20)}\n")
+    out.push("overflow wrap = ${wrap_add(250u8, 10u8)}\n")
+    out.push("budget = ${budgeted(21)}\n")
+    out
+}
+
+// 17. Layout, SIMD, and performance
+// `@repr(C)` gives a struct C-compatible field layout; `@derive(Copy)` keeps it copyable.
+@repr(C)
+@derive(Copy)
+pub struct Quad {
+    pub x: f32,
+    pub y: f32,
+}
+
+// `@align(16)` pads/aligns the struct to a 16-byte boundary.
+@align(16)
+@derive(Copy)
+pub struct Aligned {
+    pub a: u64,
+    pub b: u64,
+}
+
+// `@derive(std.SoA)` generates a struct-of-arrays columnar store with parallel field slices.
+@derive(Copy, std.SoA)
+pub struct Column {
+    pub x: u64,
+    pub y: u64,
+}
+
+// `@inline` hints the optimizer to inline the function; it does not change semantics.
+@inline
+priv fn square_fast(x: u64) -> u64 {
+    x * x
+}
+
+// `@cold` marks a rarely executed path so code layout keeps it out of the hot path.
+@cold
+priv fn rare_fallback(x: u64) -> u64 {
+    x + 1
+}
+
+// Benchmark hook: `pub fn bench_*` taking `mut b: std.perf.Bencher` is discovered by `blood bench`.
+pub fn bench_sum(mut b: std.perf.Bencher) -> u64 {
+    let acc: u64 = 0
+    // `while expr` loops until b.step() returns false; `wrapping_add` is explicit overflow-safe math.
+    while b.step() {
+        acc = acc.wrapping_add(1u64)
+    }
+    acc
+}
+
+pub fn section_17_layout() -> str {
+    let out = heading(17, "Layout, SIMD, and performance")
+    // `std.mem.size_of`/`align_of` are compile-time layout facts; f32/u64 sizes match C on this host.
+    out.push("size/align = ${std.mem.size_of<u64>()}/${std.mem.align_of<u64>()}, aligned = ${std.mem.align_of<Aligned>()}\n")
+    // `simd<u8, 16>` is a 16-lane vector; splat broadcasts 3 and reduce_add sums lanes efficiently.
+    let v: simd<u8, 16> = std.simd.u8x16.splat(3u8)
+    out.push("simd sum = ${std.simd.u8x16.reduce_add(v)}\n")
+    // Derived SoA columns store x values and y values in separate contiguous arrays.
+    let cols = Column.SoA.new()
+    cols.push(move Column { x: 1, y: 10 })
+    cols.push(move Column { x: 3, y: 20 })
+    out.push("soa x = ${cols.x[0] + cols.x[1]}, y = ${cols.y[0] + cols.y[1]}\n")
+    // `@repr(C)` makes the struct layout match C: two f32 fields fit in 8 bytes on this target.
+    out.push("repr C quad size = ${std.mem.size_of<Quad>()}\n")
+    out.push("inline square = ${square_fast(7)}, cold = ${rare_fallback(4)}\n")
+    out
+}
+
+// 18. Testing and verification
+priv fn add(a: u64, b: u64) -> u64 {
+    a + b
+}
+
+pub fn commutes(a: u64, b: u64) -> bool {
+    a + b == b + a
+}
+
+// A helper taking a filesystem service; `provide { MemFs }` supplies an in-memory implementation.
+priv fn write_read_fs(text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    std.sys.Fs.write("/note.txt", std.bytes.of_str(text))?
+    std.sys.Fs.read_text("/note.txt")?
+}
+
+pub fn section_18_testing() -> str needs { std.tasks.Tasks } {
+    let out = heading(18, "Testing and verification")
+    out.push("plain = ${add(3, 5)}\n")
+    // `provide { std.sys.MemFs }` injects an in-memory filesystem service for this block.
+    let text = provide { std.sys.MemFs } {
+        try { write_read_fs("hello")? } catch {
+            std.sys.IoError { .. } => "io",
+            std.Malformed { .. } => "malformed",
+        }
+    }
+    out.push("provided fs = $text\n")
+    out.push("property example = ${tf(commutes(17, 25))} (100 trials in test)\n")
+    // Deterministic tasks under the test layer return the same joined values in source order.
+    let (a, b) = all { 2u64 + 3u64, 4u64 * 5u64 }
+    out.push("deterministic tasks = ${a}, ${b}\n")
+    out
+}
+
+// `test "name" { ... }` blocks are in the same file; `assert` is one check, `std.test.assert_eq` names both sides.
+test "plain assertions" {
+    assert add(3, 5) == 8
+    std.test.assert_eq("commutes", commutes(17, 25), true)
+}
+
+// Provided test layers start fresh: MemFs is empty and Clock.Fixed returns zero without real time.
+test "provided services stay in memory and start at zero" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed } {
+        let text = write_read_fs("hello")?
+        assert text == "hello"
+        assert clock_now() == 0
+        let missing = try {
+            let _ = std.sys.Fs.read_text("/missing")?
+            false
+        } catch {
+            std.sys.IoError { .. } => true,
+            std.Malformed { .. } => false,
+        }
+        assert missing
+    }
+}
+
+// Seeded property test `(seed: u64)` passes the runner seed; verify.property shrinks failures and std.Tape draws data.
+test "property: addition commutes" (seed: u64) {
+    verify.property(.{ name: "addition_commutes", seed: seed, trials: 100u64 }, |mut t: std.Tape| -> bool {
+        let a = t.uint_span(0u64, 1_000_000u64)
+        let b = t.uint_span(0u64, 1_000_000u64)
+        commutes(a, b)
+    })
+}
+
+// `Tasks.Deterministic` is a deterministic scheduler layer for tests; same input gives same output.
+test "deterministic concurrency" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let (a, b) = all { 2u64 + 3u64, 4u64 * 5u64 }
+        assert a == 5 && b == 20
+        let got: u64 = race_ok {
+            { fail_divide()? },
+            41u64,
+        }
+        assert got == 41
+    }
+}
+
+priv fn render_section(n: u64) -> str needs { std.tasks.Tasks } {
+    match n {
+        1 => section_01_values(),
+        2 => section_02_structs(),
+        3 => section_03_matching(),
+        4 => section_04_failures(),
+        5 => section_05_collections(),
+        6 => section_06_ownership(),
+        7 => section_07_closures(),
+        8 => section_08_generics(),
+        9 => section_09_derives(),
+        10 => section_10_stdlib(),
+        11 => section_11_effects(),
+        12 => section_12_resources(),
+        13 => section_13_bytes(),
+        14 => section_14_tasks(),
+        15 => section_15_sync(),
+        16 => section_16_contracts(),
+        17 => section_17_layout(),
+        18 => section_18_testing(),
+        _ => "",
+    }
+}
+
+// Parsing a CLI argument uses checked std.num.parse_u64 and maps both failures to std.Malformed.
+priv fn select_section(text: str) -> u64 fails { std.Malformed } {
+    let n: u64 = try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } => fail std.Malformed { at: 0 },
+        std.Overflow {} => fail std.Malformed { at: 0 },
+    }
+    if n < 1 || n > SECTION_COUNT { fail std.Malformed { at: n } }
+    n
+}
+
+// `main` returns u8 as process exit status; `needs { std.sys.Env, std.sys.Stdio }` asks the host wiring.
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    // Env.arg(0) reads the first user CLI argument as Option<str>.
+    let selected: Option<u64> = match std.sys.Env.arg(0) {
+        .None => .None,
+        .Some(text) => {
+            let n = try {
+                select_section(text)?
+            } catch {
+                std.Malformed { .. } => {
+                    // eprintln writes a usage line to stderr; return 2 sets the exit status.
+                    std.sys.Stdio.eprintln("usage: tour [section 1..18]")
+                    return 2
+                },
+            }
+            .Some(n)
+        },
+    }
+    let out = ""
+    // PoolTasks provides concurrent task execution for the whole output run; each section gets it.
+    provide { std.tasks.PoolTasks } {
+        match selected {
+            .None => {
+                for i in 1..=SECTION_COUNT {
+                    out.push(render_section(i))
+                }
+            },
+            .Some(n) => out.push(render_section(n)),
+        }
+    }
+    // write_out takes bytes; std.bytes.of_str copies the UTF-8 string into bytes for output.
+    if out.len() > 0 {
+        try { std.sys.Stdio.write_out(std.bytes.of_str(out))? } catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}

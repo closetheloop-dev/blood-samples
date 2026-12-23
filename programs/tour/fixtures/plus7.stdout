@@ -1,0 +1,5 @@
+== 7. Closures ==
+map = 1, 4, 9, 16
+fold = 10, find > 2 = 2, any > 4 = false, all > 0 = true
+sorted desc = 4, 3, 2, 1
+twice = 7, zero-arg = 42

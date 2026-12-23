@@ -1,0 +1,4 @@
+index.html -> about.html
+index.html -> missing.html
+about.html -> index.html
+about.html -> ../outside.html

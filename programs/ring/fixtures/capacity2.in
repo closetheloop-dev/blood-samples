@@ -1,0 +1,11 @@
+cap 2
+put 1
+put 2
+put 3
+take
+put 3
+take
+take
+clear
+put 7
+take

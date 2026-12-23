@@ -1,0 +1,12 @@
+cap 3
+put 10
+put 20
+put 30
+put 40
+take
+put 40
+take
+take
+take
+clear
+take

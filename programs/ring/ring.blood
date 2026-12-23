@@ -1,0 +1,150 @@
+namespace ring
+
+@derive(Copy, Eq)
+pub enum Reply {
+    PutOk,
+    PutFull,
+    Take { value: u64 },
+    TakeEmpty,
+    ClearOk,
+}
+
+@derive(Copy, Eq)
+pub enum InputError {
+    Malformed { line: u64 },
+    Capacity { line: u64 },
+    TooLarge { line: u64 },
+    MissingCap { line: u64 },
+}
+
+pub fn InputError.message(e: InputError) -> str {
+    match e {
+        .Malformed { line } => "line ${line}: malformed line",
+        .Capacity { line } => "line ${line}: capacity must be positive",
+        .TooLarge { line } => "line ${line}: capacity too large",
+        .MissingCap { line } => "line ${line}: missing cap",
+    }
+}
+
+priv fn parse_value(text: str, line_no: u64) -> u64 fails { InputError } {
+    let value: u64 = try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } => fail .Malformed { line: line_no },
+        std.Overflow {} => fail .Malformed { line: line_no },
+    }
+    // JS numbers are exact only to 2^53-1; refuse larger values identically on both sides.
+    if value > 9_007_199_254_740_991u64 { fail .Malformed { line: line_no } }
+    value
+}
+
+pub struct Ring {
+    priv cap: u64,
+    priv slots: Vec<u64>,
+    priv head: u64,
+    priv len: u64,
+}
+
+pub fn Ring.new(cap: u64) -> Ring {
+    Ring { cap, slots: Vec.filled(cap, 0u64), head: 0, len: 0 }
+}
+
+pub fn Ring.put(mut r: Ring, value: u64) -> Reply {
+    if r.len >= r.cap { return .PutFull }
+    let at = (r.head + r.len) % r.cap
+    r.slots[at] = value
+    r.len += 1
+    .PutOk
+}
+
+pub fn Ring.take(mut r: Ring) -> Reply {
+    if r.len == 0 { return .TakeEmpty }
+    let value = r.slots[r.head]
+    r.head = (r.head + 1) % r.cap
+    r.len -= 1
+    .Take { value }
+}
+
+pub fn Ring.clear(mut r: Ring) -> Reply {
+    r.head = 0
+    r.len = 0
+    .ClearOk
+}
+
+priv fn Ring.contents(r: Ring) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(r.len)
+    for i in 0..r.len {
+        out.push(r.slots[(r.head + i) % r.cap])
+    }
+    out
+}
+
+// Sibling test files can call free private helpers but not private companion methods.
+priv fn ring_contents(r: Ring) -> Vec<u64> {
+    r.contents()
+}
+
+pub fn run(text: str) -> str fails { InputError } {
+    let out = ""
+    let ring = Ring.new(0)
+    let configured = false
+    let line_no = 1
+    for line in text.lines() {
+        let parts = line.split_whitespace()
+        if parts.len() == 2 && parts[0] == "cap" {
+            let cap = parse_value(parts[1], line_no)?
+            if cap == 0 { fail .Capacity { line: line_no } }
+            if cap > 1_000_000 { fail .TooLarge { line: line_no } }
+            ring = Ring.new(cap)
+            configured = true
+        } else if parts.len() == 2 && parts[0] == "put" {
+            let value = parse_value(parts[1], line_no)?
+            if !configured { fail .MissingCap { line: line_no } }
+            match ring.put(value) {
+                .PutFull => out.push("put full\n"),
+                _ => out.push("put ok\n"),
+            }
+        } else if parts.len() == 1 && parts[0] == "take" {
+            if !configured { fail .MissingCap { line: line_no } }
+            match ring.take() {
+                .Take { value } => {
+                    out.push("take ")
+                    out.push_u64(value)
+                    out.push("\n")
+                },
+                _ => out.push("take empty\n"),
+            }
+        } else if parts.len() == 1 && parts[0] == "clear" {
+            if !configured { fail .MissingCap { line: line_no } }
+            let _ = ring.clear()
+            out.push("clear ok\n")
+        } else {
+            fail .Malformed { line: line_no }
+        }
+        line_no += 1
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let input = try {
+        let bytes = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+        bytes.to_str()?
+    } catch {
+        std.sys.IoError { .. } => return 1,
+        std.Malformed { .. } => return 1,
+    }
+    let output = try {
+        run(input)?
+    } catch {
+        error => {
+            std.sys.Stdio.eprintln("error: ${error.message()}")
+            return 2
+        },
+    }
+    if output.len() > 0 {
+        try { std.sys.Stdio.write_out(output)? } catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}

@@ -1,0 +1,12 @@
+[package]
+name = "ring"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "ring"
+path = "ring.rs"
+
+[dev-dependencies]
+proptest.workspace = true

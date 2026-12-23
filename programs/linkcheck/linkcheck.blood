@@ -1,0 +1,135 @@
+namespace linkcheck
+
+@derive(Copy, Eq)
+pub enum InputError {
+    Malformed { line: u64 },
+}
+
+pub fn InputError.message(e: InputError) -> str {
+    match e {
+        .Malformed { line } => "line ${line}: malformed link",
+    }
+}
+
+pub struct Report {
+    pub lines: Vec<str>,
+    pub ok: u64,
+    pub broken: u64,
+    pub unsafe: u64,
+}
+
+pub fn Report.render(r: Report) -> str {
+    let out: str = ""
+    for line in r.lines {
+        out.push(line)
+        out.push("\n")
+    }
+    out.push_u64(r.lines.len())
+    out.push(" links: ")
+    out.push_u64(r.ok)
+    out.push(" ok, ")
+    out.push_u64(r.broken)
+    out.push(" broken, ")
+    out.push_u64(r.unsafe)
+    out.push(" unsafe\n")
+    out
+}
+
+priv struct Link {
+    source: str,
+    target: str,
+}
+
+priv fn parse_link(line: str, line_no: u64) -> Link fails { InputError } {
+    let pair = try {
+        line.split_once(" -> ")?
+    } catch {
+        std.NotFound {} => fail .Malformed { line: line_no },
+    }
+    let source = pair.before.trim()
+    let target = pair.after.trim()
+    if source.len() == 0 || target.len() == 0 { fail .Malformed { line: line_no } }
+    Link { source, target }
+}
+
+priv fn push_component(mut parts: Vec<str>, part: str) -> bool {
+    if part.len() == 0 || part == "." { return true }
+    if part == ".." {
+        if parts.len() == 0 { return false }
+        let _ = parts.pop() ?? ""
+        return true
+    }
+    parts.push(part.clone())
+    true
+}
+
+/// Returns the normalized path relative to the site root, or None when it escapes.
+priv fn resolve(source: str, target: str) -> Option<str> {
+    if target.starts_with("/") { return .None }
+    let parts: Vec<str> = Vec.new()
+    let dir = source.split("/")
+    if dir.len() > 1 {
+        for i in 0..dir.len() - 1 {
+            if !push_component(mut parts, dir[i]) { return .None }
+        }
+    }
+    for part in target.split("/") {
+        if !push_component(mut parts, part) { return .None }
+    }
+    .Some(std.text.join(parts, "/"))
+}
+
+/// Checks every link in `<root>/links.txt`; unsafe links never touch the filesystem.
+pub fn check(root: str) -> Report needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, InputError } {
+    let manifest = std.sys.Fs.read_text(std.path.join(root, "links.txt"))?
+    let report = Report { lines: Vec.new(), ok: 0, broken: 0, unsafe: 0 }
+    let line_no = 1
+    for line in manifest.lines() {
+        let link = parse_link(line, line_no)?
+        let status = match resolve(link.source, link.target) {
+            .None => {
+                report.unsafe += 1
+                "unsafe"
+            },
+            .Some(rel) => {
+                let path = std.path.join(root, rel)
+                if std.sys.Fs.exists(path)? {
+                    report.ok += 1
+                    "ok"
+                } else {
+                    report.broken += 1
+                    "broken"
+                }
+            },
+        }
+        report.lines.push("${link.source} -> ${link.target}: $status")
+        line_no += 1
+    }
+    report
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let root = std.sys.Env.arg(0) ?? ""
+    if root.len() == 0 || std.sys.Env.arg(1) is .Some(_) {
+        std.sys.Stdio.eprintln("error: usage: linkcheck <site>")
+        return 2
+    }
+    let report = try {
+        check(root)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("error: cannot read links.txt")
+            return 2
+        },
+        std.Malformed { .. } => {
+            std.sys.Stdio.eprintln("error: cannot read links.txt")
+            return 2
+        },
+        InputError.Malformed { line } => {
+            std.sys.Stdio.eprintln("error: line ${line}: malformed link")
+            return 2
+        },
+    }
+    try { std.sys.Stdio.write_out(report.render())? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}

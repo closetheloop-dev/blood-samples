@@ -1,0 +1,4 @@
+hang | ok 42
+fail 7 | ok 31
+ok 55 | fail 8
+fail 8 | fail 9

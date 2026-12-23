@@ -1,0 +1,13 @@
+[package]
+name = "hedge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "hedge"
+path = "hedge.rs"
+
+[dependencies]
+tokio.workspace = true
+tokio-util.workspace = true

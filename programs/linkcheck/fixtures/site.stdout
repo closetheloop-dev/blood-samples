@@ -1,0 +1,5 @@
+index.html -> about.html: ok
+index.html -> missing.html: broken
+about.html -> index.html: ok
+about.html -> ../outside.html: unsafe
+4 links: 2 ok, 1 broken, 1 unsafe

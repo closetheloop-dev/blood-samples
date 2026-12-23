@@ -1,0 +1,73 @@
+namespace bill
+
+test "the sample invoices" {
+    let got = run("team 5 SAVE15\nbasic 3\nteam 2 CREDIT500\n")?
+    let want = "{\"subtotal\":5000,\"discount\":750,\"tax\":850,\"total\":5100}\n{\"subtotal\":3100,\"discount\":0,\"tax\":620,\"total\":3720}\n{\"subtotal\":5000,\"discount\":500,\"tax\":900,\"total\":5400}\n"
+    assert got == want
+}
+
+test "no coupon and each coupon" {
+    assert run("basic 1\n")? == "{\"subtotal\":1500,\"discount\":0,\"tax\":300,\"total\":1800}\n"
+    assert run("pro 4 SAVE15\n")? == "{\"subtotal\":4000,\"discount\":600,\"tax\":680,\"total\":4080}\n"
+    assert run("team 6 CREDIT500\n")? == "{\"subtotal\":5900,\"discount\":500,\"tax\":1080,\"total\":6480}\n"
+    assert Coupon.Save15.discount_for(4000) == 600
+    assert Coupon.Credit500.discount_for(1500) == 500
+    assert Coupon.Credit500.discount_for(300) == 300
+}
+
+test "tax rounding at a half cent" {
+    assert round_half_up(50, 100) == 1
+    assert round_half_up(49, 100) == 0
+    assert round_half_up(150, 100) == 2
+    assert round_half_up(2 * 20, 100) == 0
+    assert round_half_up(3 * 20, 100) == 1
+}
+
+test "seat limit" {
+    let got = run("basic 1000000\n")?
+    assert got == "{\"subtotal\":800000700,\"discount\":0,\"tax\":160000140,\"total\":960000840}\n"
+    assert failure("basic 1000001\n") == "line 1: too many seats"
+    assert failure("basic 99999999999999999999\n") == "line 1: too many seats"
+    assert failure("basic 9007199254740991\n") == "line 1: too many seats"
+}
+
+test "invoice derives json and equality" {
+    let inv = Invoice { subtotal: 1500, discount: 0, tax: 300, total: 1800 }
+    assert inv == Invoice { subtotal: 1500, discount: 0, tax: 300, total: 1800 }
+    assert inv != Invoice { subtotal: 1500, discount: 0, tax: 300, total: 1801 }
+    assert std.json.encode(inv) == "{\"subtotal\":1500,\"discount\":0,\"tax\":300,\"total\":1800}"
+}
+
+priv fn failure(text: str) -> str {
+    try {
+        let _ = run(text)?
+        "none"
+    } catch {
+        Failure { line, error } => "line ${line}: ${error.message()}",
+    }
+}
+
+test "each bad line has its own message" {
+    assert failure("gold 2\n") == "line 1: unknown plan"
+    assert failure("basic\n") == "line 1: malformed line"
+    assert failure("basic two\n") == "line 1: malformed line"
+    assert failure("basic 0\n") == "line 1: zero seats"
+    assert failure("basic 2 BOGUS\n") == "line 1: unknown coupon"
+    assert failure("basic 2 SAVE15 extra\n") == "line 1: malformed line"
+    assert failure("basic 2\ngold 2\n") == "line 2: unknown plan"
+    assert failure("basic 2\n\n") == "line 2: malformed line"
+}
+
+test "main writes nothing for an empty or late-bad input" {
+    provide { std.sys.Stdio.Capture } {
+        assert main() == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed_text("basic 2\ngold 2\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 2: unknown plan\n"
+    }
+}

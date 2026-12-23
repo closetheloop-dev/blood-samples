@@ -1,0 +1,12 @@
+{
+  "name": "blood-samples",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "test": "bun test",
+    "compare": "scripts/compare.sh"
+  },
+  "devDependencies": {
+    "fast-check": "5.0.1"
+  }
+}

@@ -1,0 +1,70 @@
+namespace hedge
+
+priv fn failure(text: str) -> str needs { std.tasks.Tasks } {
+    try {
+        let _ = run(text)?
+        "ok"
+    } catch {
+        error => error.message(),
+    }
+}
+
+test "the four cases" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let input = "hang | ok 42\nfail 7 | ok 31\nok 55 | fail 8\nfail 8 | fail 9\n"
+        let want = "1 ok 42 cancelled=1\n2 ok 31 cancelled=0\n3 ok 55 cancelled=0\n4 error 8 cancelled=0\n"
+        assert run(input)? == want
+    }
+}
+
+test "rejected inputs" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert failure("ok 1 | ok 2\n") == "line 1: two ok arms"
+        assert failure("hang | fail 3\n") == "line 1: hang without ok"
+        assert failure("fail 3 | hang\n") == "line 1: hang without ok"
+        assert failure("hang | hang\n") == "line 1: hang without ok"
+        assert failure("what\n") == "line 1: malformed line"
+        assert failure("ok x | fail 1\n") == "line 1: malformed line"
+    }
+}
+
+test "value range" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert failure("ok 9007199254740992 | hang\n") == "line 1: malformed line"
+        assert run("ok 9007199254740991 | hang\n")? == "1 ok 9007199254740991 cancelled=1\n"
+    }
+}
+
+test "all fail uses source order" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert run("fail 9 | fail 8\n")? == "1 error 9 cancelled=0\n"
+        assert run("fail 8 | fail 9\n")? == "1 error 8 cancelled=0\n"
+    }
+}
+
+test "cancellation counter is 1 when hedge returns" {
+    provide { std.tasks.Tasks.Deterministic } {
+        assert hedge(.Hang, .Ok { value: 42 }) == HedgeResult {
+            outcome: Outcome.Ok { value: 42 },
+            cancelled: 1,
+        }
+        assert hedge(.Ok { value: 55 }, .Hang) == HedgeResult {
+            outcome: Outcome.Ok { value: 55 },
+            cancelled: 1,
+        }
+        assert hedge(.Fail { value: 7 }, .Ok { value: 31 }) == HedgeResult {
+            outcome: Outcome.Ok { value: 31 },
+            cancelled: 0,
+        }
+    }
+}
+
+test "repeating the calls gives identical results" {
+    provide { std.tasks.Tasks.Deterministic } {
+        let input = "hang | ok 42\nfail 7 | ok 31\nok 55 | fail 8\nfail 8 | fail 9\n"
+        let first = run(input)?
+        for _ in 0..100 {
+            assert run(input)? == first
+        }
+    }
+}

@@ -1,0 +1,115 @@
+namespace undo
+
+pub enum Change {
+    Append { text: str },
+    Delete { at: u64 },
+    Undo,
+}
+
+@derive(Copy, Eq)
+pub enum InputError {
+    Malformed { line: u64 },
+    NoLine { at: u64 },
+}
+
+pub fn InputError.message(e: InputError) -> str {
+    match e {
+        .Malformed { line } => "line ${line}: malformed command",
+        .NoLine { at } => "no line ${at}",
+    }
+}
+
+priv fn parse_change(line: str, line_no: u64) -> Change fails { InputError } {
+    if line == "u" { return .Undo }
+    if line.starts_with("+ ") && line.len() > 2 {
+        // A slice is a borrowed `view str`; `.clone()` keeps an owned copy.
+        let text: str = line[2..].clone()
+        return .Append { text }
+    }
+    if line.starts_with("- ") {
+        let rest: view str = line[2..]
+        let digits = if rest.starts_with("+") { rest.len() - 1 } else { rest.len() }
+        if digits > 9 { fail .Malformed { line: line_no } }
+        let at: u64 = try {
+            std.num.parse_u64(rest)?
+        } catch {
+            std.Malformed { .. } => fail .Malformed { line: line_no },
+            std.Overflow {} => fail .Malformed { line: line_no },
+        }
+        return .Delete { at }
+    }
+    fail .Malformed { line: line_no }
+}
+
+pub struct Editor {
+    pub lines: Vec<str>,
+    pub undo: Vec<Vec<str>>,
+}
+
+pub fn Editor.new() -> Editor {
+    Editor { lines: Vec.new(), undo: Vec.new() }
+}
+
+priv fn Editor.snapshot(mut ed: Editor) {
+    // `.clone()` deep-copies the lines; TS's `[...lines]` shares immutable strings.
+    ed.undo.push(ed.lines.clone())
+}
+
+pub fn Editor.apply(mut ed: Editor, move change: Change) -> () fails { InputError } {
+    match move change {
+        .Undo => ed.lines = ed.undo.pop() ?? Vec.new(),
+        .Append { text } => {
+            ed.snapshot()
+            ed.lines.push(move text)
+        },
+        .Delete { at } => {
+            if at >= ed.lines.len() { fail .NoLine { at } }
+            ed.snapshot()
+            let _ = ed.lines.remove(at) ?? ""
+        },
+    }
+}
+
+pub fn Editor.render(ed: Editor) -> str {
+    let out: str = ""
+    for line in ed.lines {
+        out.push(line)
+        out.push("\n")
+    }
+    out.push("versions ")
+    out.push_u64(ed.undo.len())
+    out.push("\n")
+    out
+}
+
+pub fn run(text: str) -> str fails { InputError } {
+    let ed = Editor.new()
+    let line_no = 1
+    for line in text.lines() {
+        let change = parse_change(line, line_no)?
+        ed.apply(move change)?
+        line_no += 1
+    }
+    ed.render()
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let input = try {
+        let bytes = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+        bytes.to_str()?
+    } catch {
+        std.sys.IoError { .. } => return 1,
+        std.Malformed { .. } => return 1,
+    }
+    let output = try {
+        run(input)?
+    } catch {
+        error => {
+            std.sys.Stdio.eprintln("error: ${error.message()}")
+            return 2
+        },
+    }
+    try { std.sys.Stdio.write_out(output)? } catch { std.sys.IoError { .. } => return 1 }
+    0
+}

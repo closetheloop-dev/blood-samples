@@ -1,0 +1,332 @@
+namespace ring
+
+@derive(Eq, Hash)
+priv struct RingState {
+    priv cap: u64,
+    priv items: Vec<u64>,
+}
+
+@derive(Copy)
+priv struct RingModel {
+    priv cap: u64,
+}
+
+@derive(Eq, Hash, Copy)
+priv enum RingAct {
+    Put { value: u64 },
+    Take,
+    Clear,
+}
+
+impl verify.Model<RingState, RingAct> for RingModel {
+    fn init(m: Self, mut out: Vec<RingState>) {
+        out.push(RingState { cap: m.cap, items: Vec.new() })
+    }
+
+    fn actions(_m: Self, _s: RingState, mut out: Vec<RingAct>) {
+        for value in 1u64..=3u64 { out.push(.Put { value }) }
+        out.push(.Take)
+        out.push(.Clear)
+    }
+
+    fn step(_m: Self, s: RingState, a: RingAct) -> Option<RingState> {
+        match a {
+            .Put { value } => {
+                if s.items.len() >= s.cap { return .None }
+                let next = RingState { cap: s.cap, items: s.items.clone() }
+                next.items.push(value)
+                .Some(next)
+            },
+            .Take => {
+                if s.items.len() == 0 { return .None }
+                let next = RingState { cap: s.cap, items: s.items.clone() }
+                next.items.drop_front(1)
+                .Some(next)
+            },
+            .Clear => {
+                let next = RingState { cap: s.cap, items: s.items.clone() }
+                next.items.clear()
+                .Some(next)
+            },
+        }
+    }
+}
+
+impl verify.Named<RingAct> for RingModel {
+    fn action_name(_m: Self, a: RingAct) -> str {
+        match a {
+            .Put { value } => "put(${value})",
+            .Take => "take",
+            .Clear => "clear",
+        }
+    }
+}
+
+priv struct RingSut {
+    priv cap: u64,
+    priv ring: Ring,
+}
+
+impl verify.Sut<RingState, RingAct> for RingSut {
+    fn reset(mut sut: Self) {
+        sut.ring = Ring.new(sut.cap)
+    }
+
+    fn observe(sut: Self) -> RingState {
+        RingState { cap: sut.cap, items: ring_contents(sut.ring) }
+    }
+
+    fn apply(mut sut: Self, a: RingAct) fails { verify.Refused } {
+        match a {
+            .Put { value } => {
+                if sut.ring.put(value) == .PutFull { fail verify.Refused {} }
+            },
+            .Take => {
+                if sut.ring.take() == .TakeEmpty { fail verify.Refused {} }
+            },
+            .Clear => {
+                let _ = sut.ring.clear()
+            },
+        }
+    }
+}
+
+priv struct BrokenRing {
+    priv cap: u64,
+    priv slots: Vec<u64>,
+    priv head: u64,
+    priv len: u64,
+}
+
+priv fn BrokenRing.new(cap: u64) -> BrokenRing {
+    BrokenRing { cap, slots: Vec.filled(cap, 0u64), head: 0, len: 0 }
+}
+
+priv fn BrokenRing.put(mut b: BrokenRing, value: u64) -> Reply {
+    if b.len >= b.cap { return .PutFull }
+    let raw = b.head + b.len
+    let at = if raw >= b.cap - 1 { raw - (b.cap - 1) } else { raw }
+    b.slots[at] = value
+    b.len += 1
+    .PutOk
+}
+
+priv fn BrokenRing.take(mut b: BrokenRing) -> Reply {
+    if b.len == 0 { return .TakeEmpty }
+    let value = b.slots[b.head]
+    b.head = (b.head + 1) % b.cap
+    b.len -= 1
+    .Take { value }
+}
+
+priv fn BrokenRing.clear(mut b: BrokenRing) -> Reply {
+    b.head = 0
+    b.len = 0
+    .ClearOk
+}
+
+priv fn BrokenRing.contents(b: BrokenRing) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(b.len)
+    for i in 0..b.len {
+        out.push(b.slots[(b.head + i) % b.cap])
+    }
+    out
+}
+
+priv struct BrokenRingSut {
+    priv cap: u64,
+    priv ring: BrokenRing,
+}
+
+impl verify.Sut<RingState, RingAct> for BrokenRingSut {
+    fn reset(mut sut: Self) {
+        sut.ring = BrokenRing.new(sut.cap)
+    }
+
+    fn observe(sut: Self) -> RingState {
+        RingState { cap: sut.cap, items: sut.ring.contents() }
+    }
+
+    fn apply(mut sut: Self, a: RingAct) fails { verify.Refused } {
+        match a {
+            .Put { value } => {
+                if sut.ring.put(value) == .PutFull { fail verify.Refused {} }
+            },
+            .Take => {
+                if sut.ring.take() == .TakeEmpty { fail verify.Refused {} }
+            },
+            .Clear => {
+                let _ = sut.ring.clear()
+            },
+        }
+    }
+}
+
+priv fn draw_scenario(mut t: std.Tape) -> (u64, Vec<RingAct>) {
+    let cap = t.uint_span(1u64, 16u64)
+    let ops = std.Tape.vec<RingAct>(mut t, 40u64, |mut t: std.Tape| -> RingAct {
+        match t.pick(3u64) {
+            0 => .Put { value: std.Draw.draw<u64>(mut t) },
+            1 => .Take,
+            _ => .Clear,
+        }
+    })
+    (cap, ops)
+}
+
+priv fn reference_step(mut reference: Vec<u64>, cap: u64, op: RingAct) -> Reply {
+    match op {
+        .Put { value } => {
+            if reference.len() < cap {
+                reference.push(value)
+                .PutOk
+            } else {
+                .PutFull
+            }
+        },
+        .Take => {
+            if reference.len() == 0 {
+                .TakeEmpty
+            } else {
+                let value = reference[0]
+                reference.drop_front(1)
+                .Take { value }
+            }
+        },
+        .Clear => {
+            reference.clear()
+            .ClearOk
+        },
+    }
+}
+
+priv fn agrees(mut ring: Ring, cap: u64, ops: Vec<RingAct>) -> bool {
+    let reference: Vec<u64> = Vec.new()
+    for op in ops {
+        let expected = reference_step(mut reference, cap, op)
+        let actual: Reply = match op {
+            .Put { value } => ring.put(value),
+            .Take => ring.take(),
+            .Clear => ring.clear(),
+        }
+        if actual != expected { return false }
+        if ring_contents(ring) != reference { return false }
+    }
+    true
+}
+
+priv fn broken_agrees(cap: u64, ops: Vec<RingAct>) -> bool {
+    let broken = BrokenRing.new(cap)
+    let reference: Vec<u64> = Vec.new()
+    for op in ops {
+        let expected = reference_step(mut reference, cap, op)
+        let actual: Reply = match op {
+            .Put { value } => broken.put(value),
+            .Take => broken.take(),
+            .Clear => broken.clear(),
+        }
+        if actual != expected { return false }
+        if broken.contents() != reference { return false }
+    }
+    true
+}
+
+priv fn broken_witness(move p: verify.Proof<()>) -> (Vec<u64>, verify.ShrinkReport) needs { std.test.Asserts } {
+    match p {
+        verify.Proof.Violated { witness: verify.Witness.Tape { witness: tw }, .. } => {
+            let verify.WitnessOrigin.Trial { draws, .. } = tw.origin else {
+                std.test.fail_msg("expected WitnessOrigin.Trial")
+                return ([], verify.ShrinkReport { draws_before: 0u64, draws_after: 0u64, replays: 0u64, stopped: false })
+            }
+            (draws, tw.shrink)
+        },
+        _ => {
+            std.test.fail_msg("expected Proof.Violated")
+            ([], verify.ShrinkReport { draws_before: 0u64, draws_after: 0u64, replays: 0u64, stopped: false })
+        },
+    }
+}
+
+test "the fixture" {
+    let input = "cap 3\nput 10\nput 20\nput 30\nput 40\ntake\nput 40\ntake\ntake\ntake\nclear\ntake\n"
+    let want = "put ok\nput ok\nput ok\nput full\ntake 10\nput ok\ntake 20\ntake 30\ntake 40\nclear ok\ntake empty\n"
+    assert run(input)? == want
+}
+
+test "capacities 1 and 2" {
+    let one = "cap 1\nput 7\nput 8\ntake\ntake\nput 9\ntake\n"
+    assert run(one)? == "put ok\nput full\ntake 7\ntake empty\nput ok\ntake 9\n"
+    let two = "cap 2\nput 1\nput 2\nput 3\ntake\nput 3\ntake\ntake\n"
+    assert run(two)? == "put ok\nput ok\nput full\ntake 1\nput ok\ntake 2\ntake 3\n"
+}
+
+test "full, empty, wrap-around and clear sequences" {
+    let input = "cap 2\ntake\nput 5\nclear\ntake\nput 6\nput 7\nclear\nput 8\ntake\n"
+    assert run(input)? == "take empty\nput ok\nclear ok\ntake empty\nput ok\nput ok\nclear ok\nput ok\ntake 8\n"
+    let ring = Ring.new(2)
+    assert ring.put(4) == .PutOk
+    assert ring.put(5) == .PutOk
+    assert ring.take() == .Take { value: 4 }
+    assert ring.put(6) == .PutOk
+    assert ring_contents(ring) == [5u64, 6]
+    assert ring.take() == .Take { value: 5 }
+    assert ring.clear() == .ClearOk
+    assert ring_contents(ring).len() == 0
+    assert ring.put(9) == .PutOk
+    assert ring.take() == .Take { value: 9 }
+}
+
+test "random capacities and operation sequences match a plain Vec reference" {
+    verify.property(.{ name: "ring_vec_prop", seed: 20261222u64, trials: 120u64 }, |mut t: std.Tape| -> bool {
+        let (cap, ops) = draw_scenario(mut t)
+        let ring = Ring.new(cap)
+        agrees(mut ring, cap, ops)
+    })
+}
+
+test "deliberately broken ring is caught and shrinks to a short witness" {
+    let proof = verify.check(.{ name: "broken_ring", seed: 11u64, trials: 128u64, shrink_replays: 512u64 }, |mut t: std.Tape| -> bool {
+        let (cap, ops) = draw_scenario(mut t)
+        broken_agrees(cap, ops)
+    })
+    let (draws, shrink) = broken_witness(proof)
+    assert shrink.draws_after < shrink.draws_before
+    assert !shrink.stopped
+    assert draws == [1u64, 2u64, 0, 0, 0, 1]
+}
+
+test "bounded model: capacity 3 and values 1..3 explore and conform" {
+    let sp = verify.spec<RingModel, RingState, RingAct>(RingModel { cap: 3 })
+    let space = sp.explore(.{ name: "ring3" })
+    assert verify.Space.states_len(space) == 40u64
+    assert verify.Space.is_exhausted(space)
+    let sut = RingSut { cap: 3, ring: Ring.new(3) }
+    sp.conform(space, mut sut, .{ name: "ring3" })
+}
+
+test "bounded model conformance catches the broken wrap-around ring" {
+    let sp = verify.spec<RingModel, RingState, RingAct>(RingModel { cap: 3 })
+    let space = sp.explore(.{ name: "ring3_broken" })
+    let sut = BrokenRingSut { cap: 3, ring: BrokenRing.new(3) }
+    let proof = sp.try_conform(space, mut sut, .{ name: "ring3_broken" })
+    proof.assert_violated()
+}
+
+test "invalid input" {
+    assert failure("cap 0\nput 1\n") == "line 1: capacity must be positive"
+    assert failure("cap 1000001\nput 1\n") == "line 1: capacity too large"
+    assert failure("cap 9007199254740991\nput 1\n") == "line 1: capacity too large"
+    assert failure("put 1\n") == "line 1: missing cap"
+    assert failure("cap 2\nput\n") == "line 2: malformed line"
+    assert failure("cap 2\nput x\n") == "line 2: malformed line"
+    assert failure("cap 2\nput 9007199254740992\n") == "line 2: malformed line"
+}
+
+priv fn failure(text: str) -> str {
+    try {
+        let _ = run(text)?
+        "ok"
+    } catch {
+        error => error.message(),
+    }
+}

@@ -1,0 +1,10 @@
+put ok
+put ok
+put full
+take 1
+put ok
+take 2
+take 3
+clear ok
+put ok
+take 7

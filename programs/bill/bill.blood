@@ -1,0 +1,163 @@
+namespace bill
+
+@derive(Copy, Eq)
+pub enum Plan { Basic, Pro, Team }
+
+@derive(Copy)
+priv struct PlanTerms {
+    base: u64,
+    seats: u64,
+    extra: u64,
+}
+
+priv fn Plan.terms(p: Plan) -> PlanTerms {
+    match p {
+        .Basic => PlanTerms { base: 1500, seats: 1, extra: 800 },
+        .Pro => PlanTerms { base: 3000, seats: 3, extra: 1000 },
+        .Team => PlanTerms { base: 5000, seats: 5, extra: 900 },
+    }
+}
+
+@derive(Copy, Eq)
+pub enum Coupon { Save15, Credit500 }
+
+pub fn Coupon.discount_for(c: Coupon, subtotal: u64) -> u64 {
+    match c {
+        .Save15 => subtotal * 15 / 100,
+        .Credit500 => if subtotal < 500 { subtotal } else { 500 },
+    }
+}
+
+/// `@derive(std.Json)` writes fields in this order with no spaces; `Eq` gives `==`.
+@derive(Copy, std.Json, Eq)
+pub struct Invoice {
+    pub subtotal: u64,
+    pub discount: u64,
+    pub tax: u64,
+    pub total: u64,
+}
+
+@derive(Copy, Eq)
+pub enum InputError {
+    MalformedLine,
+    ZeroSeats,
+    TooManySeats,
+    UnknownPlan,
+    UnknownCoupon,
+}
+
+pub fn InputError.message(e: InputError) -> str {
+    match e {
+        .MalformedLine => "malformed line",
+        .ZeroSeats => "zero seats",
+        .TooManySeats => "too many seats",
+        .UnknownPlan => "unknown plan",
+        .UnknownCoupon => "unknown coupon",
+    }
+}
+
+@derive(Copy)
+pub struct Failure {
+    pub line: u64,
+    pub error: InputError,
+}
+
+priv fn parse_plan(name: str) -> Plan fails { InputError } {
+    match name {
+        "basic" => .Basic,
+        "pro" => .Pro,
+        "team" => .Team,
+        _ => fail .UnknownPlan,
+    }
+}
+
+priv fn parse_seats(text: str) -> u64 fails { InputError } {
+    let n: u64 = try {
+        std.num.parse_u64(text)?
+    } catch {
+        std.Malformed { .. } => fail .MalformedLine,
+        std.Overflow {} => fail .TooManySeats,
+    }
+    if n > 1_000_000 { fail .TooManySeats }
+    if n == 0 { fail .ZeroSeats }
+    n
+}
+
+priv fn parse_coupon(name: str) -> Coupon fails { InputError } {
+    match name {
+        "SAVE15" => .Save15,
+        "CREDIT500" => .Credit500,
+        _ => fail .UnknownCoupon,
+    }
+}
+
+/// Rounds a non-negative fraction to the nearest integer, with exact halves going up.
+pub fn round_half_up(numerator: u64, denominator: u64) -> u64 {
+    (numerator * 2 + denominator) / (denominator * 2)
+}
+
+priv fn invoice_of(line: str) -> Invoice fails { InputError } {
+    let parts = line.split_whitespace()
+    if parts.len() < 2 || parts.len() > 3 { fail .MalformedLine }
+    let plan = parse_plan(parts[0])?
+    let seats = parse_seats(parts[1])?
+    let coupon: Option<Coupon> = match parts.get_view(2) {
+        .Some(name) => .Some(parse_coupon(name)?),
+        .None => .None,
+    }
+    let terms = plan.terms()
+    let extra = if seats > terms.seats {
+        (seats - terms.seats) * terms.extra
+    } else {
+        0
+    }
+    let subtotal = terms.base + extra
+    let discount = match coupon {
+        .Some(c) => c.discount_for(subtotal),
+        .None => 0,
+    }
+    let taxable = subtotal - discount
+    let tax = round_half_up(taxable * 20, 100)
+    Invoice { subtotal, discount, tax, total: taxable + tax }
+}
+
+/// All invoice lines, or the first bad line; nothing is written unless every line succeeds.
+pub fn run(text: str) -> str fails { Failure } {
+    let out: str = ""
+    let line_no = 1
+    for line in text.lines() {
+        let invoice = try {
+            invoice_of(line)?
+        } catch {
+            error => fail Failure { line: line_no, error },
+        }
+        out.push(std.json.encode(invoice))
+        out.push("\n")
+        line_no += 1
+    }
+    out
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    // A `u8` return is the exit status; report failures instead of throwing.
+    let input = try {
+        let bytes = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+        bytes.to_str()?
+    } catch {
+        std.sys.IoError { .. } => return 1,
+        std.Malformed { .. } => return 1,
+    }
+    let output = try {
+        run(input)?
+    } catch {
+        Failure { line, error } => {
+            std.sys.Stdio.eprintln("error: line ${line}: ${error.message()}")
+            return 2
+        },
+    }
+    if output.len() > 0 {
+        try { std.sys.Stdio.write_out(output)? } catch { std.sys.IoError { .. } => return 1 }
+    }
+    0
+}
