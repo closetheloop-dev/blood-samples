@@ -68,3 +68,33 @@ test "repeating the calls gives identical results" {
         }
     }
 }
+
+test "invalid UTF-8 input is rejected before parsing" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"ok 1 | fail 2\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"what\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+}
+
+test "byte order mark and multibyte input are ordinary UTF-8" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"\xef\xbb\xbfok 1 | fail 2\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: malformed line\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"ok 1 | fail caf\xc3\xa9\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: malformed line\n"
+    }
+}

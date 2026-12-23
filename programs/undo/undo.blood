@@ -10,12 +10,14 @@ pub enum Change {
 pub enum InputError {
     Malformed { line: u64 },
     NoLine { at: u64 },
+    InvalidUtf8,
 }
 
 pub fn InputError.message(e: InputError) -> str {
     match e {
         .Malformed { line } => "line ${line}: malformed command",
         .NoLine { at } => "no line ${at}",
+        .InvalidUtf8 => "input is not valid UTF-8",
     }
 }
 
@@ -93,17 +95,25 @@ pub fn run(text: str) -> str fails { InputError } {
     ed.render()
 }
 
+pub fn run_bytes(bytes: Vec<u8>) -> str fails { InputError } {
+    let text = try {
+        std.text.from_utf8(bytes)?
+    } catch {
+        std.Malformed { .. } => fail .InvalidUtf8,
+    }
+    run(text)?
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio } {
     let input = try {
         let bytes = std.bytes.Bytes.new()
         while std.sys.Stdio.read_in(mut bytes)? > 0 {}
-        bytes.to_str()?
+        std.bytes.Bytes.into_vec(move bytes)
     } catch {
         std.sys.IoError { .. } => return 1,
-        std.Malformed { .. } => return 1,
     }
     let output = try {
-        run(input)?
+        run_bytes(input)?
     } catch {
         error => {
             std.sys.Stdio.eprintln("error: ${error.message()}")

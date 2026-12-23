@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 enum Entry {
     Dir,
-    File(String),
+    File(Vec<u8>),
 }
 
 #[derive(Default)]
@@ -14,6 +14,10 @@ struct MemFs {
 
 impl MemFs {
     fn put(&mut self, path: &str, text: &str) {
+        self.put_bytes(path, text.as_bytes());
+    }
+
+    fn put_bytes(&mut self, path: &str, bytes: &[u8]) {
         let path = PathBuf::from(path);
         let mut parent = path.parent();
         while let Some(dir) = parent {
@@ -23,14 +27,14 @@ impl MemFs {
             self.entries.entry(dir.to_path_buf()).or_insert(Entry::Dir);
             parent = dir.parent();
         }
-        self.entries.insert(path, Entry::File(text.to_owned()));
+        self.entries.insert(path, Entry::File(bytes.to_vec()));
     }
 }
 
 impl Fs for MemFs {
-    fn read_text(&self, path: &Path) -> io::Result<String> {
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
         match self.entries.get(path) {
-            Some(Entry::File(text)) => Ok(text.clone()),
+            Some(Entry::File(bytes)) => Ok(bytes.clone()),
             _ => Err(io::Error::new(io::ErrorKind::NotFound, "missing")),
         }
     }
@@ -129,4 +133,57 @@ fn usage_needs_one_nonempty_site() {
     let fs = MemFs::default();
     assert_eq!(run_with(&[], &fs), Err(InputError::Usage));
     assert_eq!(run_with(&["".to_owned()], &fs), Err(InputError::Usage));
+}
+
+#[test]
+fn an_invalid_utf8_manifest_is_an_error() {
+    let mut fs = MemFs::default();
+    fs.put_bytes("/bad/links.txt", b"index.html -> about.html\n\xff");
+    assert_eq!(run_site("/bad", &fs), Err(InputError::InvalidUtf8));
+    assert_eq!(
+        InputError::InvalidUtf8.to_string(),
+        "links.txt is not valid UTF-8"
+    );
+    fs.put_bytes("/bad2/links.txt", b"not a link\n\xff");
+    assert_eq!(run_site("/bad2", &fs), Err(InputError::InvalidUtf8));
+}
+
+#[test]
+fn a_byte_order_mark_is_an_ordinary_character() {
+    let mut fs = MemFs::default();
+    fs.put_bytes("/bom/links.txt", b"\xef\xbb\xbfindex.html -> about.html\n");
+    fs.put("/bom/about.html", "");
+    assert_eq!(
+        run_site("/bom", &fs),
+        Ok("\u{feff}index.html -> about.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n".to_owned())
+    );
+}
+
+#[test]
+fn valid_multibyte_text_in_link_names_works() {
+    let mut fs = MemFs::default();
+    fs.put("/utf/links.txt", "café.html -> naïve.html\n");
+    fs.put("/utf/naïve.html", "");
+    assert_eq!(
+        run_site("/utf", &fs),
+        Ok("café.html -> naïve.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n".to_owned())
+    );
+}
+
+#[test]
+fn a_nul_byte_in_a_source_or_target_is_a_malformed_line() {
+    let cases = [
+        ("in\0dex.html -> about.html\n", 1usize),
+        ("index.html -> about\0.html\n", 1),
+        ("index.html -> about.html\nin\0dex.html -> about.html\n", 2),
+    ];
+    for (text, line) in cases {
+        let mut fs = MemFs::default();
+        fs.put("/bad/links.txt", text);
+        assert_eq!(run_site("/bad", &fs), Err(InputError::Malformed { line }));
+        assert_eq!(
+            InputError::Malformed { line }.to_string(),
+            format!("line {line}: malformed link")
+        );
+    }
 }

@@ -7,6 +7,7 @@ use std::process::ExitCode;
 enum InputError {
     Usage,
     ReadManifest,
+    InvalidUtf8,
     Malformed { line: usize },
 }
 
@@ -15,6 +16,7 @@ impl fmt::Display for InputError {
         match self {
             InputError::Usage => f.write_str("usage: linkcheck <site>"),
             InputError::ReadManifest => f.write_str("cannot read links.txt"),
+            InputError::InvalidUtf8 => f.write_str("links.txt is not valid UTF-8"),
             InputError::Malformed { line } => write!(f, "line {line}: malformed link"),
         }
     }
@@ -25,15 +27,15 @@ impl std::error::Error for InputError {}
 /// Blood declares filesystem access with `needs { std.sys.Fs }` and tests `provide` an in-memory
 /// implementation. In Rust a small trait does the same: production uses `RealFs`, tests use `MemFs`.
 trait Fs {
-    fn read_text(&self, path: &Path) -> io::Result<String>;
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     fn exists(&self, path: &Path) -> bool;
 }
 
 struct RealFs;
 
 impl Fs for RealFs {
-    fn read_text(&self, path: &Path) -> io::Result<String> {
-        std::fs::read_to_string(path)
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
     }
 
     fn exists(&self, path: &Path) -> bool {
@@ -78,7 +80,7 @@ fn parse_link(line: &str, line_no: usize) -> Result<Link<'_>, InputError> {
     };
     let source = source.trim_ascii();
     let target = target.trim_ascii();
-    if source.is_empty() || target.is_empty() {
+    if source.is_empty() || target.is_empty() || source.contains('\0') || target.contains('\0') {
         return Err(InputError::Malformed { line: line_no });
     }
     Ok(Link { source, target })
@@ -107,9 +109,10 @@ fn resolve(source: &str, target: &str) -> Option<String> {
 /// Checks every link in `<root>/links.txt`; unsafe links never touch the filesystem.
 fn check(root: &str, fs: &impl Fs) -> Result<Report, InputError> {
     let manifest_path = Path::new(root).join("links.txt");
-    let manifest = fs
-        .read_text(&manifest_path)
+    let bytes = fs
+        .read(&manifest_path)
         .map_err(|_| InputError::ReadManifest)?;
+    let manifest = String::from_utf8(bytes).map_err(|_| InputError::InvalidUtf8)?;
     let mut report = Report {
         lines: Vec::new(),
         ok: 0,

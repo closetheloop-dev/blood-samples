@@ -151,6 +151,13 @@ fn failure(text: &str) -> String {
     }
 }
 
+fn failure_bytes(bytes: &[u8]) -> String {
+    match run_bytes(bytes.to_vec()) {
+        Ok(_) => "ok".to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
 #[test]
 fn the_fixture() {
     let input =
@@ -429,4 +436,25 @@ fn exhaustive_model_conforms_and_reaches_40_states() {
 fn exhaustive_model_catches_the_broken_ring() {
     let result = check_conformance(BrokenRing::new);
     assert!(result.failure.is_some());
+}
+
+#[test]
+fn invalid_utf8_is_reported_before_any_line() {
+    assert_eq!(
+        failure_bytes(b"cap 2\nput 1\n\xff"),
+        "input is not valid UTF-8"
+    );
+    assert_eq!(failure_bytes(b"cap 0\n\xff"), "input is not valid UTF-8");
+}
+
+#[test]
+fn byte_order_mark_and_multibyte_text_are_ordinary_utf8() {
+    assert_eq!(
+        failure_bytes(b"\xef\xbb\xbfcap 2\nput 1\n"),
+        "line 1: malformed line"
+    );
+    assert_eq!(
+        failure_bytes(b"cap 2\nput caf\xc3\xa9\n"),
+        "line 2: malformed line"
+    );
 }

@@ -19,6 +19,8 @@ if [ "${#programs[@]}" -eq 0 ]; then
   exit 1
 fi
 
+bun run typecheck
+
 mkdir -p target/blood target/ts target/compare
 
 if [ -f Cargo.toml ]; then
@@ -62,13 +64,21 @@ for program in "${programs[@]}"; do
   mkdir -p "$work"
 
   cases=0
-  for input in "$fixtures"/*.in; do
-    if [ ! -e "$input" ]; then
-      echo "compare: no .in fixtures in $fixtures" >&2
-      exit 1
-    fi
+  for input in "$fixtures"/*.in "$fixtures"/*.in.escaped; do
+    [ -e "$input" ] || continue
     cases=$((cases + 1))
-    name=$(basename "$input" .in)
+    name=$(basename "$input")
+    case "$name" in
+      *.in.escaped)
+        name=${name%.in.escaped}
+        expanded="$work/$name.input"
+        printf '%b' "$(cat "$input")" > "$expanded"
+        input=$expanded
+        ;;
+      *.in)
+        name=${name%.in}
+        ;;
+    esac
 
     for ext in stdout stderr status; do
       if [ ! -e "$fixtures/$name.$ext" ]; then
@@ -119,6 +129,11 @@ for program in "${programs[@]}"; do
       done
     fi
   done
+
+  if [ "$cases" -eq 0 ]; then
+    echo "compare: no .in fixtures in $fixtures" >&2
+    exit 1
+  fi
 
   echo "ok: $program ($cases cases)"
 done

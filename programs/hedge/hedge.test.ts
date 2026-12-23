@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { hedge, run } from "./hedge";
+import { hedge, run, runBytes } from "./hedge";
+
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function withByte(text: string, byte: number): Uint8Array {
+  return new Uint8Array([...utf8(text), byte]);
+}
 
 const exampleInput = "hang | ok 42\nfail 7 | ok 31\nok 55 | fail 8\nfail 8 | fail 9\n";
 const exampleOutput =
@@ -73,4 +81,30 @@ test("repeating the calls gives identical results", async () => {
   for (let i = 0; i < 100; i++) {
     expect(await run(exampleInput)).toEqual(first);
   }
+});
+
+test("invalid UTF-8 is reported before any line", async () => {
+  for (const bytes of [
+    withByte("ok 1 | fail 2\n", 0xff),
+    withByte("what\n", 0xff),
+  ]) {
+    expect(await runBytes(bytes)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "error: input is not valid UTF-8\n",
+    });
+  }
+});
+
+test("byte order mark and multibyte text are ordinary UTF-8", async () => {
+  expect(await runBytes(utf8("\uFEFFok 1 | fail 2\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: malformed line\n",
+  });
+  expect(await runBytes(utf8("ok 1 | fail café\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: malformed line\n",
+  });
 });

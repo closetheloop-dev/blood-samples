@@ -56,10 +56,17 @@ pub fn InputError.message(e: InputError) -> str {
     }
 }
 
-@derive(Copy)
-pub struct Failure {
-    pub line: u64,
-    pub error: InputError,
+@derive(Copy, Eq)
+pub enum Failure {
+    Line { line: u64, error: InputError },
+    InvalidUtf8,
+}
+
+pub fn Failure.message(f: Failure) -> str {
+    match f {
+        .Line { line, error } => "line ${line}: ${error.message()}",
+        .InvalidUtf8 => "input is not valid UTF-8",
+    }
 }
 
 priv fn parse_plan(name: str) -> Plan fails { InputError } {
@@ -129,7 +136,7 @@ pub fn run(text: str) -> str fails { Failure } {
         let invoice = try {
             invoice_of(line)?
         } catch {
-            error => fail Failure { line: line_no, error },
+            error => fail .Line { line: line_no, error },
         }
         out.push(std.json.encode(invoice))
         out.push("\n")
@@ -138,21 +145,29 @@ pub fn run(text: str) -> str fails { Failure } {
     out
 }
 
+pub fn run_bytes(bytes: Vec<u8>) -> str fails { Failure } {
+    let text = try {
+        std.text.from_utf8(bytes)?
+    } catch {
+        std.Malformed { .. } => fail .InvalidUtf8,
+    }
+    run(text)?
+}
+
 pub fn main() -> u8 needs { std.sys.Stdio } {
     // A `u8` return is the exit status; report failures instead of throwing.
     let input = try {
         let bytes = std.bytes.Bytes.new()
         while std.sys.Stdio.read_in(mut bytes)? > 0 {}
-        bytes.to_str()?
+        std.bytes.Bytes.into_vec(move bytes)
     } catch {
         std.sys.IoError { .. } => return 1,
-        std.Malformed { .. } => return 1,
     }
     let output = try {
-        run(input)?
+        run_bytes(input)?
     } catch {
-        Failure { line, error } => {
-            std.sys.Stdio.eprintln("error: line ${line}: ${error.message()}")
+        error => {
+            std.sys.Stdio.eprintln("error: ${error.message()}")
             return 2
         },
     }

@@ -1,7 +1,11 @@
 namespace linkcheck
 
+priv fn put_bytes(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write(path, bytes)?
+}
+
 priv fn put(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    std.sys.Fs.write(path, std.bytes.of_str(text))?
+    put_bytes(path, std.bytes.of_str(text))?
 }
 
 priv fn failure(root: str) -> str needs { std.sys.Fs } {
@@ -10,7 +14,7 @@ priv fn failure(root: str) -> str needs { std.sys.Fs } {
         "ok"
     } catch {
         std.sys.IoError { .. } => "io",
-        std.Malformed { .. } => "malformed",
+        InputError.InvalidUtf8 => "links.txt is not valid UTF-8",
         InputError.Malformed { line } => "line ${line}: malformed link",
     }
 }
@@ -69,9 +73,69 @@ test "missing manifest is a typed IoError" {
             false
         } catch {
             std.sys.IoError { .. } => true,
-            std.Malformed { .. } => false,
+            InputError.InvalidUtf8 => false,
             InputError.Malformed { .. } => false,
         }
         assert missing
+    }
+}
+
+test "an invalid UTF-8 manifest is an error" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/bad")?
+        let data: Vec<u8> = b"index.html -> about.html\n\xff"
+        put_bytes("/bad/links.txt", data)?
+        assert failure("/bad") == "links.txt is not valid UTF-8"
+    }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/bad2")?
+        let data: Vec<u8> = b"not a link\n\xff"
+        put_bytes("/bad2/links.txt", data)?
+        assert failure("/bad2") == "links.txt is not valid UTF-8"
+    }
+}
+
+test "a byte order mark is an ordinary character" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/bom")?
+        let data: Vec<u8> = b"\xef\xbb\xbfindex.html -> about.html\n"
+        put_bytes("/bom/links.txt", data)?
+        put("/bom/about.html", "")?
+        let expected = std.bytes.Bytes.new()
+        expected.push_byte(0xefu8)
+        expected.push_byte(0xbbu8)
+        expected.push_byte(0xbfu8)
+        expected.push_str("index.html -> about.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n")
+        assert check("/bom")?.render() == expected.to_str()?
+    }
+}
+
+test "valid multibyte text in link names works" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/utf")?
+        put("/utf/links.txt", "café.html -> naïve.html\n")?
+        put("/utf/naïve.html", "")?
+        assert check("/utf")?.render() == "café.html -> naïve.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n"
+    }
+}
+
+test "a NUL byte in a source or target is a malformed line" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/nul1")?
+        let data: Vec<u8> = b"in\x00dex.html -> about.html\n"
+        put_bytes("/nul1/links.txt", data)?
+        assert failure("/nul1") == "line 1: malformed link"
+    }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/nul2")?
+        let data: Vec<u8> = b"index.html -> about\x00.html\n"
+        put_bytes("/nul2/links.txt", data)?
+        assert failure("/nul2") == "line 1: malformed link"
+    }
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/nul3")?
+        let data: Vec<u8> = b"index.html -> about.html\nin\x00dex.html -> about.html\n"
+        put_bytes("/nul3/links.txt", data)?
+        assert failure("/nul3") == "line 2: malformed link"
     }
 }

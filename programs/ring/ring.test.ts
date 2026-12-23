@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
-import { Ring, run, type Reply } from "./ring";
+import { Ring, run, runBytes, type Reply } from "./ring";
+
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function withByte(text: string, byte: number): Uint8Array {
+  return new Uint8Array([...utf8(text), byte]);
+}
 
 test("the fixture", () => {
   const input =
@@ -327,4 +335,30 @@ test("finite model (capacity 3, values 1..3) exhaustive conformance", () => {
 test("exhaustive conformance catches the broken wrap-around ring", () => {
   const result = checkConformance((cap) => new BrokenRing(cap));
   expect(result.failure).not.toBeNull();
+});
+
+test("invalid UTF-8 is reported before any line", () => {
+  for (const bytes of [
+    withByte("cap 2\nput 1\n", 0xff),
+    withByte("cap 0\n", 0xff),
+  ]) {
+    expect(runBytes(bytes)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "error: input is not valid UTF-8\n",
+    });
+  }
+});
+
+test("byte order mark and multibyte text are ordinary UTF-8", () => {
+  expect(runBytes(utf8("\uFEFFcap 2\nput 1\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: malformed line\n",
+  });
+  expect(runBytes(utf8("cap 2\nput café\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 2: malformed line\n",
+  });
 });

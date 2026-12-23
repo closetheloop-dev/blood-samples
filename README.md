@@ -56,14 +56,15 @@ You need:
 The samples were written and tested on Linux x86-64. Clone this repo, and run everything from its top folder:
 
 ```sh
-bun install                # fast-check, for the TypeScript tests
+bun install                # fast-check, TypeScript, and the types for Bun
 blood pkg fetch            # verify, for the Blood tests (about a minute the first time)
 
 blood test                 # don't run Blood commands in parallel
 bun test
+bun run typecheck          # check the TypeScript types
 cargo test
 
-scripts/compare.sh         # build everything, and compare all three versions with the fixtures
+scripts/compare.sh         # type check, build, and compare all three versions with the fixtures
 scripts/compare.sh ring    # compare only ring
 scripts/stats.sh           # measure the statistics at the end again
 ```
@@ -154,7 +155,7 @@ Measured with `scripts/stats.sh`, one program at a time, on Linux x86-64. A clea
 Installed toolchains and downloaded packages are not counted.
 
 - **Blood** 0.0.19, commit [`2d107f1`](https://github.com/anomalyco/blood/commit/2d107f137191b2c89b36998034017627a48fbf34), with Clang 23.1.5
-- **Bun** 1.4.5, commit [`a773343`](https://github.com/oven-sh/bun/commit/a7733435c)
+- **Bun** 1.4.5, commit [`a773343`](https://github.com/oven-sh/bun/commit/a7733435c), with **TypeScript** 7.1.2
 - **Rust** 1.100.1, commit [`20ddd01`](https://github.com/rust-lang/rust/commit/20ddd0171)
 
 ### Lines of code
@@ -163,11 +164,11 @@ Without blank lines, comments, and tests.
 
 | Program | TypeScript | Blood | Rust |
 | --- | ---: | ---: | ---: |
-| `bill` | 94 | 143 | 193 |
-| `undo` | 70 | 102 | 123 |
-| `linkcheck` | 94 | 123 | 149 |
-| `hedge` | 129 | 149 | 155 |
-| `ring` | 101 | 135 | 156 |
+| `bill` | 103 | 156 | 200 |
+| `undo` | 79 | 111 | 129 |
+| `linkcheck` | 102 | 133 | 152 |
+| `hedge` | 138 | 158 | 161 |
+| `ring` | 110 | 144 | 162 |
 | `tour` | 1093 | 1004 | 1380 |
 
 This is only a rough guide, because it depends on formatting: `rustfmt` splits code over more lines, for example,
@@ -179,10 +180,10 @@ Without debugging symbols.
 
 | Program | TypeScript | Blood | Rust |
 | --- | ---: | ---: | ---: |
-| `bill` | 109 MB | 131 KB | 351 KB |
+| `bill` | 109 MB | 132 KB | 351 KB |
 | `undo` | 109 MB | 122 KB | 346 KB |
-| `linkcheck` | 109 MB | 155 KB | 356 KB |
-| `hedge` | 109 MB | 390 KB | 478 KB |
+| `linkcheck` | 109 MB | 155 KB | 355 KB |
+| `hedge` | 109 MB | 389 KB | 480 KB |
 | `ring` | 109 MB | 125 KB | 347 KB |
 | `tour` | 109 MB | 809 KB | 808 KB |
 
@@ -199,7 +200,7 @@ Including caches and the binary.
 | --- | ---: | ---: | ---: |
 | `bill` | 109 MB | 79.9 MB | 40.5 MB |
 | `undo` | 109 MB | 79.5 MB | 496 KB |
-| `linkcheck` | 109 MB | 80.4 MB | 508 KB |
+| `linkcheck` | 109 MB | 80.5 MB | 508 KB |
 | `hedge` | 109 MB | 88.9 MB | 33.1 MB |
 | `ring` | 109 MB | 39.0 MB | 496 KB |
 | `tour` | 109 MB | 69.9 MB | 62.8 MB |
@@ -216,8 +217,8 @@ In one workspace.
 
 | | TypeScript | Blood | Rust |
 | --- | ---: | ---: | ---: |
-| Built | 655 MB | 72.4 MB | 65.5 MB |
-| Built and tested | 655 MB | 151 MB | 427 MB |
+| Built | 655 MB | 72.3 MB | 65.5 MB |
+| Built and tested | 655 MB | 165 MB | 429 MB |
 
 - **Blood:** the programs share the cache, so together they take far less than the sum of the separate builds.
 - **Rust:** testing adds so much because `cargo test` does not reuse the optimized build. It compiles everything
@@ -228,13 +229,16 @@ In one workspace.
 
 | Program | TypeScript | Blood | Rust |
 | --- | ---: | ---: | ---: |
-| `bill` | 0.3 s | 5.9 s | 5.9 s |
-| `undo` | 0.3 s | 5.6 s | 0.3 s |
-| `linkcheck` | 0.3 s | 6.6 s | 0.5 s |
-| `hedge` | 0.3 s | 12.4 s | 6.9 s |
-| `ring` | 0.3 s | 7.3 s | 0.4 s |
-| `tour` | 0.3 s | 27.4 s | 10.1 s |
+| `bill` | 0.8 s | 6.4 s | 6.1 s |
+| `undo` | 0.7 s | 5.8 s | 0.4 s |
+| `linkcheck` | 0.8 s | 7.0 s | 0.5 s |
+| `hedge` | 0.8 s | 13.2 s | 7.0 s |
+| `ring` | 0.8 s | 7.6 s | 0.4 s |
+| `tour` | 0.7 s | 27.6 s | 10.4 s |
 
+- **TypeScript:** the build is a type check with `tsc --strict`, which takes about 0.5 s, and then `bun build`. Bun
+  does not check types itself. It puts the program and its runtime in one file, but does not compile to machine code;
+  its engine does that while the program runs. So this is less work than Blood and Rust do.
 - **Blood:** clean builds are slow because Blood compiles the parts of its standard library that a program uses, in
   optimized form, with Clang. Clang took 82% of the time for `undo` and 72% for `tour`; checking the Blood code
   itself took 2% and 21%. `blood build --dev` skips the optimization.
@@ -247,16 +251,16 @@ The line is an error message.
 
 | Program | TypeScript | Blood | Rust |
 | --- | ---: | ---: | ---: |
-| `bill` | 0.4 s | 0.5 s | 0.4 s |
-| `undo` | 0.5 s | 0.6 s | 0.3 s |
-| `linkcheck` | 0.4 s | 0.7 s | 0.5 s |
-| `hedge` | 0.4 s | 0.8 s | 0.5 s |
-| `ring` | 0.4 s | 0.5 s | 0.3 s |
-| `tour` | 0.4 s | 2.1 s | 2.2 s |
+| `bill` | 0.8 s | 0.5 s | 0.4 s |
+| `undo` | 1.0 s | 0.6 s | 0.3 s |
+| `linkcheck` | 0.9 s | 0.6 s | 0.5 s |
+| `hedge` | 0.8 s | 0.8 s | 0.5 s |
+| `ring` | 0.9 s | 0.5 s | 0.3 s |
+| `tour` | 0.9 s | 2.3 s | 2.2 s |
 
-Blood and Rust both keep what they compiled, so only what changed is compiled again. Changing code that much of a
-program depends on takes longer: a helper that every section of `tour` uses took about 5 s in Blood and 2 s in Rust,
-each measured once.
+For TypeScript, both steps start over each time. Blood and Rust keep what they compiled, so only what changed is
+compiled again. Changing code that much of a program depends on takes longer: a helper that every section of `tour`
+uses took about 5 s in Blood and 2 s in Rust, each measured once.
 
 Each time in the last two tables is the middle one of three runs of `scripts/stats.sh`, and differences of 0.1 or
 0.2 s mean nothing. They depend on the machine, and on what each toolchain has compiled in advance, so take them as a
@@ -264,11 +268,12 @@ rough comparison, not as a ranking of the languages.
 
 ### Size of the toolchains
 
-| Bun | Blood | Rust |
-| ---: | ---: | ---: |
-| 110 MB | 240 MB, plus 430 MB for Clang | 650 MB, with `clippy` and `rustfmt` |
+| Bun | TypeScript | Blood | Rust |
+| ---: | ---: | ---: | ---: |
+| 110 MB | 35 MB | 240 MB, plus 430 MB for Clang | 650 MB, with `clippy` and `rustfmt` |
 
 Blood needs Clang and its libraries to compile. Rust also needs a linker, usually from GCC, which is not counted here.
+TypeScript is only needed for the type check, and `bun install` puts it in `node_modules`.
 
 ## License
 

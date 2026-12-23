@@ -17,11 +17,12 @@ The four Blood tests (plain, provided service, property, deterministic concurren
 `tour.blood` because 0.0.19 accepts `test` blocks in the entry file, and `verify` is only a
 `test_deps` entry; no `tour_tests.blood` is needed.
 
-The TypeScript notes in this file are of two kinds. Results at run time were tested with Bun
-1.4.5. **Statements about `tsc --strict` were not tested**; they describe what the type checker is
-known to do: it reports a function with a declared non-`undefined` return type when a `switch`
-over a union can fall off the end, `strictNullChecks` catches a missing `undefined` check, and a
-`never` assignment makes exhaustiveness explicit. It does not track exceptions, ownership,
+The TypeScript notes in this file mix tested and untested claims. Results at run time were tested
+with Bun 1.4.5, and `tour.ts` passes `tsc --strict` with TypeScript 7.1.2. **Remarks about what
+`tsc --strict` would report for other snippets were not tested**; they describe what the type
+checker is known to do: it reports a function with a declared non-`undefined` return type when a
+`switch` over a union can fall off the end, `strictNullChecks` catches a missing `undefined` check,
+and a `never` assignment makes exhaustiveness explicit. It does not track exceptions, ownership,
 lifetimes, capabilities/effects, linearity, or integer width/overflow at runtime. Rust notes
 describe code compiled with the workspace toolchain.
 
@@ -210,8 +211,8 @@ covered features are the property/seed rows above.)
 
 Every Blood error below was produced by running `blood check` on the snippet in a throwaway project
 under `/tmp`; the Rust snippets were compiled with `rustc --edition 2024` in `/tmp`; the TypeScript
-runtime results are Bun 1.4.5 results in `/tmp`. The remarks about `tsc --strict` were not
-tested.
+runtime results are Bun 1.4.5 results in `/tmp`. The remarks below about what `tsc --strict` would
+report for these snippets were not tested.
 
 ### 1. Use after move (`use_after_move`)
 

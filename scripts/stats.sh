@@ -78,9 +78,17 @@ cargo fetch --locked >>"$work/log" 2>&1
 # TypeScript and Rust are built from this copy, because the measurement changes the source.
 copy=$work/copy
 mkdir -p "$copy"
-cp -r Cargo.toml Cargo.lock package.json programs "$copy/"
+cp -r Cargo.toml Cargo.lock package.json tsconfig.json programs "$copy/"
 rm -f "$copy"/programs/*/*.test.ts
-build_ts() { (cd "$copy" && bun build "programs/$1/$1.ts" --compile --outfile "$2") >>"$work/log" 2>&1; }
+# Type-check one program without its tests, using the settings in tsconfig.json.
+typecheck_ts() {
+  printf '{"extends":"./copy/tsconfig.json","include":["./copy/programs/%s/%s.ts"]}\n' "$1" "$1" > "$work/tsconfig.json"
+  (cd "$work" && bun --bun tsc --noEmit --incremental false -p tsconfig.json) >>"$work/log" 2>&1
+}
+build_ts() {
+  typecheck_ts "$1"
+  (cd "$copy" && bun build "programs/$1/$1.ts" --compile --outfile "$2") >>"$work/log" 2>&1
+}
 build_rust() { (cd "$copy" && CARGO_TARGET_DIR=$2 cargo build --release --locked -p "$1") >>"$work/log" 2>&1; }
 
 for program in "${programs[@]}"; do

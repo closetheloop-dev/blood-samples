@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { check, run } from "./linkcheck";
 
-function tempSite(files: Record<string, string>): string {
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function tempSite(files: Record<string, string | Uint8Array>): string {
   const root = mkdtempSync(join(tmpdir(), "linkcheck-"));
   for (const [name, text] of Object.entries(files)) {
     const path = join(root, name);
@@ -99,5 +103,75 @@ test("a missing manifest is an error", () => {
     });
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an invalid UTF-8 manifest is an error", () => {
+  for (const bytes of [
+    new Uint8Array([...utf8("index.html -> about.html\n"), 0xff]),
+    new Uint8Array([...utf8("not a link\n"), 0xff]),
+  ]) {
+    const root = tempSite({ "links.txt": bytes, "about.html": "" });
+    try {
+      expect(run([root])).toEqual({
+        status: 2,
+        stdout: "",
+        stderr: "error: links.txt is not valid UTF-8\n",
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("a byte order mark is an ordinary character", () => {
+  const root = tempSite({
+    "links.txt": "\uFEFFindex.html -> about.html\n",
+    "about.html": "",
+  });
+  try {
+    expect(run([root])).toEqual({
+      status: 0,
+      stdout: "\uFEFFindex.html -> about.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n",
+      stderr: "",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("valid multibyte text in link names works", () => {
+  const root = tempSite({
+    "links.txt": "café.html -> naïve.html\n",
+    "naïve.html": "",
+  });
+  try {
+    expect(run([root])).toEqual({
+      status: 0,
+      stdout: "café.html -> naïve.html: ok\n1 links: 1 ok, 0 broken, 0 unsafe\n",
+      stderr: "",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("a NUL byte in a source or target is a malformed line", () => {
+  const cases: [string, number][] = [
+    ["in\0dex.html -> about.html\n", 1],
+    ["index.html -> about\0.html\n", 1],
+    ["index.html -> about.html\nin\0dex.html -> about.html\n", 2],
+  ];
+  for (const [text, line] of cases) {
+    const root = tempSite({ "links.txt": text, "about.html": "" });
+    try {
+      expect(run([root])).toEqual({
+        status: 2,
+        stdout: "",
+        stderr: `error: line ${line}: malformed link\n`,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   }
 });

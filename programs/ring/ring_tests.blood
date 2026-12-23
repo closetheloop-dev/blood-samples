@@ -322,6 +322,36 @@ test "invalid input" {
     assert failure("cap 2\nput 9007199254740992\n") == "line 2: malformed line"
 }
 
+test "invalid UTF-8 input is rejected before parsing" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"cap 2\nput 1\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"cap 0\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+}
+
+test "byte order mark and multibyte input are ordinary UTF-8" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"\xef\xbb\xbfcap 2\nput 1\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: malformed line\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"cap 2\nput caf\xc3\xa9\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 2: malformed line\n"
+    }
+}
+
 priv fn failure(text: str) -> str {
     try {
         let _ = run(text)?

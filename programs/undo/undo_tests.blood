@@ -41,6 +41,7 @@ test "failed delete leaves document and history untouched" {
     } catch {
         InputError.NoLine { at } => at,
         InputError.Malformed { .. } => 0,
+        InputError.InvalidUtf8 => 0,
     }
     assert missing == 9
     assert ed.render() == before
@@ -56,4 +57,34 @@ test "bad commands and missing lines error" {
 
 test "double plus delete is malformed" {
     assert failure("+ a\n- ++1\n") == "line 2: malformed command"
+}
+
+test "invalid UTF-8 input is rejected before parsing" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"+ a\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"wat\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+}
+
+test "byte order mark and multibyte input are ordinary UTF-8" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"\xef\xbb\xbf+ a\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: malformed command\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"+ caf\xc3\xa9\n")
+        assert main() == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "café\nversions 1\n"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
 }

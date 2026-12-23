@@ -89,6 +89,7 @@ impl std::error::Error for InputError {}
 #[derive(Debug)]
 enum Failure {
     Line { line: usize, error: InputError },
+    InvalidUtf8,
     Json(serde_json::Error),
 }
 
@@ -96,6 +97,7 @@ impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Failure::Line { line, error } => write!(f, "line {line}: {error}"),
+            Failure::InvalidUtf8 => f.write_str("input is not valid UTF-8"),
             Failure::Json(error) => error.fmt(f),
         }
     }
@@ -105,6 +107,7 @@ impl std::error::Error for Failure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Failure::Line { error, .. } => Some(error),
+            Failure::InvalidUtf8 => None,
             Failure::Json(error) => Some(error),
         }
     }
@@ -196,12 +199,17 @@ fn run(text: &str) -> Result<String, Failure> {
     Ok(out)
 }
 
+fn run_bytes(bytes: Vec<u8>) -> Result<String, Failure> {
+    let input = String::from_utf8(bytes).map_err(|_| Failure::InvalidUtf8)?;
+    run(&input)
+}
+
 fn main() -> ExitCode {
-    let mut input = String::new();
-    if io::stdin().read_to_string(&mut input).is_err() {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
         return ExitCode::from(1);
     }
-    let output = match run(&input) {
+    let output = match run_bytes(bytes) {
         Ok(output) => output,
         Err(error) => {
             let _ = writeln!(io::stderr(), "error: {error}");

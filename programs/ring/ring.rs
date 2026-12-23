@@ -19,6 +19,7 @@ enum InputError {
     Capacity { line: usize },
     TooLarge { line: usize },
     MissingCap { line: usize },
+    InvalidUtf8,
 }
 
 impl fmt::Display for InputError {
@@ -30,6 +31,7 @@ impl fmt::Display for InputError {
             }
             InputError::TooLarge { line } => write!(f, "line {line}: capacity too large"),
             InputError::MissingCap { line } => write!(f, "line {line}: missing cap"),
+            InputError::InvalidUtf8 => f.write_str("input is not valid UTF-8"),
         }
     }
 }
@@ -155,12 +157,17 @@ fn run(text: &str) -> Result<String, InputError> {
     Ok(out)
 }
 
+fn run_bytes(bytes: Vec<u8>) -> Result<String, InputError> {
+    let input = String::from_utf8(bytes).map_err(|_| InputError::InvalidUtf8)?;
+    run(&input)
+}
+
 fn main() -> ExitCode {
-    let mut input = String::new();
-    if io::stdin().read_to_string(&mut input).is_err() {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
         return ExitCode::from(1);
     }
-    let output = match run(&input) {
+    let output = match run_bytes(bytes) {
         Ok(output) => output,
         Err(error) => {
             let _ = writeln!(io::stderr(), "error: {error}");

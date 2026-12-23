@@ -105,9 +105,19 @@ export function run(text: string): RunResult {
   return { status: 0, stdout: out.map((line) => `${line}\n`).join(""), stderr: "" };
 }
 
+export function runBytes(bytes: Uint8Array): RunResult {
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return { status: 2, stdout: "", stderr: "error: input is not valid UTF-8\n" };
+  }
+  return run(text);
+}
+
 // Only the CLI entry point reads stdin; `bun test` imports the functions above.
 if (import.meta.main) {
-  const result = await run(await Bun.stdin.text());
+  const result = runBytes(new Uint8Array(await Bun.stdin.arrayBuffer()));
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   process.exitCode = result.status;

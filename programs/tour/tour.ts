@@ -4,7 +4,8 @@ import { posix as pathPosix } from "node:path";
 // package namespace plus `pub`/`priv`, and classes use `private`; `tsc --strict` checks those
 // visibilities, but module/package boundaries do not work like Blood namespaces.
 //
-// The remarks about `tsc --strict` in this file describe what it checks; they were not tested.
+// This file passes `tsc --strict` with TypeScript 7.1.2. The remarks in it about what
+// `tsc --strict` would report were not tested.
 
 const SECTION_COUNT = 18;
 

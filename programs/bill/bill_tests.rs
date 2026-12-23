@@ -14,6 +14,13 @@ fn failure(text: &str) -> String {
     }
 }
 
+fn failure_bytes(bytes: &[u8]) -> String {
+    match run_bytes(bytes.to_vec()) {
+        Ok(_) => "none".to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
 fn json_of(value: &Invoice) -> String {
     match serde_json::to_string(value) {
         Ok(output) => output,
@@ -132,4 +139,22 @@ fn non_breaking_spaces_are_not_whitespace() {
 fn empty_and_late_bad_input_have_no_partial_output() {
     assert_eq!(rendered(""), "");
     assert_eq!(failure("basic 2\ngold 2\n"), "line 2: unknown plan");
+}
+
+#[test]
+fn invalid_utf8_is_reported_before_any_line() {
+    assert_eq!(failure_bytes(b"basic 1\n\xff"), "input is not valid UTF-8");
+    assert_eq!(failure_bytes(b"gold 2\n\xff"), "input is not valid UTF-8");
+}
+
+#[test]
+fn byte_order_mark_and_multibyte_text_are_ordinary_utf8() {
+    assert_eq!(
+        failure_bytes(b"\xef\xbb\xbfbasic 1\n"),
+        "line 1: unknown plan"
+    );
+    assert_eq!(
+        failure_bytes(b"basic 1 caf\xc3\xa9\n"),
+        "line 1: unknown coupon"
+    );
 }

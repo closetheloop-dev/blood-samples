@@ -27,7 +27,9 @@ function parseLink(line: string, lineNo: number): Link {
   const target = line
     .slice(separator + 4)
     .replace(/^[ \t\n\f\r]+|[ \t\n\f\r]+$/g, "");
-  if (source === "" || target === "") throw new InputError(`line ${lineNo}: malformed link`);
+  if (source === "" || target === "" || source.includes("\0") || target.includes("\0")) {
+    throw new InputError(`line ${lineNo}: malformed link`);
+  }
   return { source, target };
 }
 
@@ -56,11 +58,17 @@ function lines(text: string): string[] {
 }
 
 export function check(root: string): Report {
-  let manifest: string;
+  let bytes: Uint8Array;
   try {
-    manifest = readFileSync(join(root, "links.txt"), "utf8");
+    bytes = readFileSync(join(root, "links.txt"));
   } catch {
     throw new InputError("cannot read links.txt");
+  }
+  let manifest: string;
+  try {
+    manifest = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new InputError("links.txt is not valid UTF-8");
   }
 
   const report: Report = { lines: [], ok: 0, broken: 0, unsafe: 0 };

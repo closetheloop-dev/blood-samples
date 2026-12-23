@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { discountFor, roundHalfUp, run } from "./bill";
+import { discountFor, roundHalfUp, run, runBytes } from "./bill";
+
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function withByte(text: string, byte: number): Uint8Array {
+  return new Uint8Array([...utf8(text), byte]);
+}
 
 test("the sample invoices", () => {
   expect(run("team 5 SAVE15\nbasic 3\nteam 2 CREDIT500\n")).toEqual({
@@ -82,5 +90,28 @@ test("empty and late-bad input have no partial output", () => {
     status: 2,
     stdout: "",
     stderr: "error: line 2: unknown plan\n",
+  });
+});
+
+test("invalid UTF-8 is reported before any line", () => {
+  for (const bytes of [withByte("basic 1\n", 0xff), withByte("gold 2\n", 0xff)]) {
+    expect(runBytes(bytes)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "error: input is not valid UTF-8\n",
+    });
+  }
+});
+
+test("byte order mark and multibyte text are ordinary UTF-8", () => {
+  expect(runBytes(utf8("\uFEFFbasic 1\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: unknown plan\n",
+  });
+  expect(runBytes(utf8("basic 1 café\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: unknown coupon\n",
   });
 });

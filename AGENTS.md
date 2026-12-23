@@ -7,6 +7,7 @@ same output.
 - **Blood:** use the `blood` skill if you have it; it comes with Blood, in
   `~/.blood/default/share/skill`. `blood guide <topic>` describes the installed version.
 - **TypeScript:** use `bun` (`bun run`, `bun test`), not node or npm. Prefer Bun's built-ins to dependencies.
+  Check types with `bun run typecheck`.
 - **Rust:** run `cargo` from the root; `.cargo/config.toml` keeps all build output in `target/rust/`.
 - **Layout:** everything about a program is in `programs/<program>/`. Keep the three program files in the
   same order and with matching names, so that they can be read side by side.

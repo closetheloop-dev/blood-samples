@@ -14,6 +14,13 @@ fn failure(text: &str) -> String {
     }
 }
 
+fn failure_bytes(bytes: &[u8]) -> String {
+    match run_bytes(bytes.to_vec()) {
+        Ok(_) => "ok".to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
 #[test]
 fn the_sample() {
     assert_eq!(
@@ -80,4 +87,22 @@ fn bad_commands_and_missing_lines_error() {
 #[test]
 fn double_plus_delete_is_malformed() {
     assert_eq!(failure("+ a\n- ++1\n"), "line 2: malformed command");
+}
+
+#[test]
+fn invalid_utf8_is_reported_before_any_line() {
+    assert_eq!(failure_bytes(b"+ a\n\xff"), "input is not valid UTF-8");
+    assert_eq!(failure_bytes(b"wat\n\xff"), "input is not valid UTF-8");
+}
+
+#[test]
+fn byte_order_mark_and_multibyte_text_are_ordinary_utf8() {
+    assert_eq!(
+        failure_bytes(b"\xef\xbb\xbf+ a\n"),
+        "line 1: malformed command"
+    );
+    assert_eq!(
+        run_bytes(b"+ caf\xc3\xa9\n".to_vec()),
+        Ok("café\nversions 1\n".to_owned())
+    );
 }

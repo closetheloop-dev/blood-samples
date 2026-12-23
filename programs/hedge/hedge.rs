@@ -37,6 +37,7 @@ enum InputError {
     Malformed { line: usize },
     TwoOk { line: usize },
     HangWithoutOk { line: usize },
+    InvalidUtf8,
 }
 
 impl fmt::Display for InputError {
@@ -45,6 +46,7 @@ impl fmt::Display for InputError {
             InputError::Malformed { line } => write!(f, "line {line}: malformed line"),
             InputError::TwoOk { line } => write!(f, "line {line}: two ok arms"),
             InputError::HangWithoutOk { line } => write!(f, "line {line}: hang without ok"),
+            InputError::InvalidUtf8 => f.write_str("input is not valid UTF-8"),
         }
     }
 }
@@ -158,13 +160,18 @@ async fn run(text: &str) -> Result<String, InputError> {
     Ok(out)
 }
 
+async fn run_bytes(bytes: Vec<u8>) -> Result<String, InputError> {
+    let input = String::from_utf8(bytes).map_err(|_| InputError::InvalidUtf8)?;
+    run(&input).await
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
-    let mut input = String::new();
-    if io::stdin().read_to_string(&mut input).is_err() {
+    let mut bytes = Vec::new();
+    if io::stdin().read_to_end(&mut bytes).is_err() {
         return ExitCode::from(1);
     }
-    let output = match run(&input).await {
+    let output = match run_bytes(bytes).await {
         Ok(output) => output,
         Err(error) => {
             let _ = writeln!(io::stderr(), "error: {error}");

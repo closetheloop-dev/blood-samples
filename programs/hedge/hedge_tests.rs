@@ -20,6 +20,13 @@ async fn failure(text: &str) -> String {
     }
 }
 
+async fn failure_bytes(bytes: &[u8]) -> String {
+    match run_bytes(bytes.to_vec()).await {
+        Ok(_) => "ok".to_owned(),
+        Err(error) => error.to_string(),
+    }
+}
+
 #[tokio::test]
 async fn the_four_cases() {
     assert_eq!(rendered(EXAMPLE_INPUT).await, EXAMPLE_OUTPUT);
@@ -96,4 +103,28 @@ async fn repeating_the_calls_gives_identical_results() {
     for _ in 0..100 {
         assert_eq!(rendered(EXAMPLE_INPUT).await, first);
     }
+}
+
+#[tokio::test]
+async fn invalid_utf8_is_reported_before_any_line() {
+    assert_eq!(
+        failure_bytes(b"ok 1 | fail 2\n\xff").await,
+        "input is not valid UTF-8"
+    );
+    assert_eq!(
+        failure_bytes(b"what\n\xff").await,
+        "input is not valid UTF-8"
+    );
+}
+
+#[tokio::test]
+async fn byte_order_mark_and_multibyte_text_are_ordinary_utf8() {
+    assert_eq!(
+        failure_bytes(b"\xef\xbb\xbfok 1 | fail 2\n").await,
+        "line 1: malformed line"
+    );
+    assert_eq!(
+        failure_bytes(b"ok 1 | fail caf\xc3\xa9\n").await,
+        "line 1: malformed line"
+    );
 }

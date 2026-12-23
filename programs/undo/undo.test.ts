@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { Editor, run } from "./undo";
+import { Editor, run, runBytes } from "./undo";
+
+function utf8(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
+
+function withByte(text: string, byte: number): Uint8Array {
+  return new Uint8Array([...utf8(text), byte]);
+}
 
 test("the sample", () => {
   expect(run("+ milk\n+ bread\n+ eggs\n- 1\nu\n+ jam\n")).toEqual({
@@ -75,5 +83,28 @@ test("double plus delete is malformed", () => {
     status: 2,
     stdout: "",
     stderr: "error: line 2: malformed command\n",
+  });
+});
+
+test("invalid UTF-8 is reported before any line", () => {
+  for (const bytes of [withByte("+ a\n", 0xff), withByte("wat\n", 0xff)]) {
+    expect(runBytes(bytes)).toEqual({
+      status: 2,
+      stdout: "",
+      stderr: "error: input is not valid UTF-8\n",
+    });
+  }
+});
+
+test("byte order mark and multibyte text are ordinary UTF-8", () => {
+  expect(runBytes(utf8("\uFEFF+ a\n"))).toEqual({
+    status: 2,
+    stdout: "",
+    stderr: "error: line 1: malformed command\n",
+  });
+  expect(runBytes(utf8("+ café\n"))).toEqual({
+    status: 0,
+    stdout: "café\nversions 1\n",
+    stderr: "",
   });
 });

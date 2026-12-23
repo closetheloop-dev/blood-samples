@@ -43,7 +43,8 @@ priv fn failure(text: str) -> str {
         let _ = run(text)?
         "none"
     } catch {
-        Failure { line, error } => "line ${line}: ${error.message()}",
+        Failure.Line { line, error } => "line ${line}: ${error.message()}",
+        Failure.InvalidUtf8 => "input is not valid UTF-8",
     }
 }
 
@@ -69,5 +70,35 @@ test "main writes nothing for an empty or late-bad input" {
         assert main() == 2
         assert std.sys.Stdio.Capture.stdout_text()? == ""
         assert std.sys.Stdio.Capture.stderr_text()? == "error: line 2: unknown plan\n"
+    }
+}
+
+test "invalid UTF-8 input is rejected before parsing" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"basic 1\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"gold 2\n\xff")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: input is not valid UTF-8\n"
+    }
+}
+
+test "byte order mark and multibyte input are ordinary UTF-8" {
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"\xef\xbb\xbfbasic 1\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: unknown plan\n"
+    }
+    provide { std.sys.Stdio.Capture } {
+        std.sys.Stdio.Capture.feed(b"basic 1 caf\xc3\xa9\n")
+        assert main() == 2
+        assert std.sys.Stdio.Capture.stdout_text()? == ""
+        assert std.sys.Stdio.Capture.stderr_text()? == "error: line 1: unknown coupon\n"
     }
 }
